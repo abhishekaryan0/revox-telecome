@@ -22,6 +22,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { CountrySelect } from "@/components/reference/standardized-selects";
 import { StatCard } from "@/components/ui/stat-card";
 import { Modal } from "@/components/ui/modal";
 import { formatCurrency, formatNumber } from "@/lib/utils";
@@ -540,12 +541,10 @@ export default function SuppliersPage() {
             </div>
             <div>
               <label className="block text-slate-600 font-semibold mb-1">Country / Region</label>
-              <Input
-                type="text"
-                placeholder="e.g. Nepal or International"
+              <CountrySelect
+                includeInternational
                 value={formData.country}
-                onChange={(e) => setFormData({ ...formData, country: e.target.value })}
-                className="w-full"
+                onChange={(val) => setFormData({ ...formData, country: val })}
               />
             </div>
           </div>

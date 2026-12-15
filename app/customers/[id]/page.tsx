@@ -37,6 +37,7 @@ import {
   type CustomerIpWhitelistRecord,
 } from "@/lib/api-client";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { CountrySelect, CurrencySelect } from "@/components/reference/standardized-selects";
 import { StatCard } from "@/components/ui/stat-card";
 import { Modal } from "@/components/ui/modal";
 import { formatCurrency, formatNumber, formatDateTime } from "@/lib/utils";
@@ -994,23 +995,25 @@ export default function CustomerDetailPage() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-slate-600 font-semibold mb-1">Country Name *</label>
-              <Input
-                type="text"
-                placeholder="e.g. Bangladesh"
+              <CountrySelect
                 value={rateForm.country}
-                onChange={(e) => setRateForm({ ...rateForm, country: e.target.value })}
-                className="w-full"
-                required
+                onChange={(val, c) =>
+                  setRateForm({
+                    ...rateForm,
+                    country: val,
+                    prefix: c?.callingCode || rateForm.prefix,
+                  })
+                }
               />
             </div>
             <div>
-              <label className="block text-slate-600 font-semibold mb-1">Country Prefix *</label>
+              <label className="block text-slate-600 font-semibold mb-1">Calling Code / Prefix *</label>
               <Input
                 type="text"
-                placeholder="e.g. 880"
+                placeholder="Auto-filled from country"
                 value={rateForm.prefix}
                 onChange={(e) => setRateForm({ ...rateForm, prefix: e.target.value })}
-                className="w-full font-mono"
+                className="w-full font-mono bg-slate-50"
                 required
               />
             </div>
@@ -1030,24 +1033,11 @@ export default function CustomerDetailPage() {
             </div>
             <div>
               <label className="block text-slate-600 font-semibold mb-1">Currency</label>
-              <Select
+              <CurrencySelect
                 value={rateForm.currency}
                 onValueChange={(v) => setRateForm({ ...rateForm, currency: v })}
-              >
-                <SelectTrigger className="w-full h-9 font-mono">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="USD">USD — US Dollar</SelectItem>
-                  <SelectItem value="EUR">EUR — Euro</SelectItem>
-                  <SelectItem value="GBP">GBP — British Pound</SelectItem>
-                  <SelectItem value="BDT">BDT — Bangladeshi Taka</SelectItem>
-                  <SelectItem value="INR">INR — Indian Rupee</SelectItem>
-                  <SelectItem value="NPR">NPR — Nepalese Rupee</SelectItem>
-                  <SelectItem value="AED">AED — UAE Dirham</SelectItem>
-                  <SelectItem value="SGD">SGD — Singapore Dollar</SelectItem>
-                </SelectContent>
-              </Select>
+                className="h-9 text-xs font-mono"
+              />
             </div>
           </div>
           <div className="pt-3 border-t border-slate-200 flex justify-end gap-2">

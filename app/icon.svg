@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="rtGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3B82F6" />
+      <stop offset="100%" stop-color="#4F46E5" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#rtGrad)" />
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="none" stroke="#60A5FA" stroke-opacity="0.35" stroke-width="2" />
+  <text
+    x="32"
+    y="42"
+    text-anchor="middle"
+    font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif"
+    font-size="28"
+    font-weight="900"
+    letter-spacing="1"
+    fill="#FFFFFF"
+  >
+    RT
+  </text>
+</svg>

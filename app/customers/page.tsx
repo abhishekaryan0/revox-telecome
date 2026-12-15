@@ -23,6 +23,7 @@ import {
   type CreateApiCredentialResult,
 } from "@/lib/api-client";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { CountrySelect, CurrencySelect } from "@/components/reference/standardized-selects";
 import { Modal } from "@/components/ui/modal";
 import { formatCurrency, formatNumber } from "@/lib/utils";
 import { toast } from "sonner";
@@ -519,12 +520,10 @@ export default function CustomersPage() {
             </div>
             <div>
               <label className="block text-slate-600 font-semibold mb-1">Country</label>
-              <Input
-                type="text"
-                placeholder="e.g. Nepal / Bangladesh / International"
-                value={formData.country}
-                onChange={(e) => setFormData({ ...formData, country: e.target.value })}
-                className="w-full"
+              <CountrySelect
+                includeInternational
+                value={formData.country || ""}
+                onChange={(val) => setFormData({ ...formData, country: val })}
               />
             </div>
           </div>
@@ -581,19 +580,10 @@ export default function CustomersPage() {
             </div>
             <div>
               <label className="block text-slate-600 font-semibold mb-1">Billing Currency</label>
-              <Select
-                value={formData.billingCurrency}
+              <CurrencySelect
+                value={formData.billingCurrency || "USD"}
                 onValueChange={(v) => setFormData({ ...formData, billingCurrency: v })}
-              >
-                <SelectTrigger className="w-full h-8 font-mono">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="USD">USD ($)</SelectItem>
-                  <SelectItem value="BDT">BDT (Tk)</SelectItem>
-                  <SelectItem value="EUR">EUR (€)</SelectItem>
-                </SelectContent>
-              </Select>
+              />
             </div>
             <div>
               <label className="block text-slate-600 font-semibold mb-1">Provisioned Max TPS</label>

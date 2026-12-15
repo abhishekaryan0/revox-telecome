@@ -3247,3 +3247,283 @@ export const operatorMasterApi = {
     });
   },
 };
+
+export interface CustomerRetrySummaryRow {
+  customerId: string;
+  customerCode: string;
+  customerName: string;
+  displayName: string;
+  accountStatus: string;
+  connectionType: string;
+  intelligentRetryEnabled: boolean;
+  enrollmentStatus: string;
+  allowGlobalFallback: boolean;
+  assignedPolicyName: string;
+  defaultTargetDlr: number;
+  maxAttempts: number;
+  assignedCountriesCount: number;
+  assignedCountries: Array<{
+    id: string;
+    mobileCountryId: string;
+    countryName: string;
+    iso2: string;
+    targetDlrPercentage: number;
+    maxAttempts: number;
+    retryEnabled: boolean;
+  }>;
+  totalMessages: number;
+  retryVolume: number;
+  recoveredCount: number;
+  recoveryRate: number;
+  additionalSupplierCost: number;
+  lastActivity: string;
+}
+
+export const dlrRetryApi = {
+  async listCustomerRetryManagement(params?: { search?: string; status?: string }): Promise<
+    ApiResponse<{
+      items: CustomerRetrySummaryRow[];
+      summary: {
+        totalCustomers: number;
+        enrolledCount: number;
+        disabledCount: number;
+        totalRetryVolume: number;
+        totalAdditionalCost: number;
+      };
+    }>
+  > {
+    const sp = new URLSearchParams();
+    if (params?.search) sp.set("search", params.search);
+    if (params?.status && params.status !== "ALL") sp.set("status", params.status);
+    const qs = sp.toString() ? `?${sp.toString()}` : "";
+    return apiClient(`/admin/customer-retry${qs}`, { method: "GET" });
+  },
+
+  async getCustomerRetryDetail(customerId: string): Promise<ApiResponse<any>> {
+    return apiClient(`/admin/customer-retry/${customerId}`, { method: "GET" });
+  },
+
+  async updateEnrollment(
+    customerId: string,
+    data: { enabled: boolean; status?: string; allowGlobalFallback?: boolean }
+  ): Promise<ApiResponse<any>> {
+    return apiClient(`/admin/customer-retry/${customerId}/enrollment`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  },
+
+  async bulkEnable(customerIds: string[]): Promise<ApiResponse<any>> {
+    return apiClient("/admin/customer-retry/bulk-enable", {
+      method: "POST",
+      body: JSON.stringify({ customerIds }),
+    });
+  },
+
+  async bulkDisable(customerIds: string[]): Promise<ApiResponse<any>> {
+    return apiClient("/admin/customer-retry/bulk-disable", {
+      method: "POST",
+      body: JSON.stringify({ customerIds }),
+    });
+  },
+
+  async upsertCustomerPolicy(customerId: string, data: Record<string, any>): Promise<ApiResponse<any>> {
+    return apiClient(`/admin/customer-retry/${customerId}/policy`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  },
+
+  async resetCustomerPolicy(customerId: string): Promise<ApiResponse<any>> {
+    return apiClient(`/admin/customer-retry/${customerId}/policy/reset`, {
+      method: "POST",
+    });
+  },
+
+  async upsertCustomerCountryPolicy(
+    customerId: string,
+    countryId: string,
+    data: Record<string, any>
+  ): Promise<ApiResponse<any>> {
+    return apiClient(`/admin/customer-retry/${customerId}/countries/${countryId}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  },
+
+  async deleteCustomerCountryPolicy(customerId: string, countryId: string): Promise<ApiResponse<any>> {
+    return apiClient(`/admin/customer-retry/${customerId}/countries/${countryId}`, {
+      method: "DELETE",
+    });
+  },
+
+  async listCountryPolicies(): Promise<ApiResponse<any[]>> {
+    return apiClient("/admin/country-dlr-policies", { method: "GET" });
+  },
+
+  async upsertCountryPolicy(countryId: string, data: Record<string, any>): Promise<ApiResponse<any>> {
+    return apiClient(`/admin/country-dlr-policies/${countryId}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  },
+
+  async assignCountryPolicy(
+    countryId: string,
+    customerIds: string[],
+    override?: Record<string, any>
+  ): Promise<ApiResponse<any>> {
+    return apiClient(`/admin/country-dlr-policies/${countryId}/assign`, {
+      method: "POST",
+      body: JSON.stringify({ customerIds, override }),
+    });
+  },
+
+  async getCustomerMetrics(params?: { window?: string; customerId?: string }): Promise<ApiResponse<any>> {
+    const sp = new URLSearchParams();
+    if (params?.window) sp.set("window", params.window);
+    if (params?.customerId) sp.set("customerId", params.customerId);
+    const qs = sp.toString() ? `?${sp.toString()}` : "";
+    return apiClient(`/admin/dlr-metrics/customers${qs}`, { method: "GET" });
+  },
+
+  async getCountryMetrics(params?: { window?: string; customerId?: string }): Promise<ApiResponse<any>> {
+    const sp = new URLSearchParams();
+    if (params?.window) sp.set("window", params.window);
+    if (params?.customerId) sp.set("customerId", params.customerId);
+    const qs = sp.toString() ? `?${sp.toString()}` : "";
+    return apiClient(`/admin/dlr-metrics/countries${qs}`, { method: "GET" });
+  },
+
+  async getSupplierMetrics(params?: { window?: string; supplierId?: string }): Promise<ApiResponse<any>> {
+    const sp = new URLSearchParams();
+    if (params?.window) sp.set("window", params.window);
+    if (params?.supplierId) sp.set("supplierId", params.supplierId);
+    const qs = sp.toString() ? `?${sp.toString()}` : "";
+    return apiClient(`/admin/dlr-metrics/suppliers${qs}`, { method: "GET" });
+  },
+
+  async listRetryJobs(params?: { status?: string; limit?: number }): Promise<ApiResponse<any[]>> {
+    const sp = new URLSearchParams();
+    if (params?.status) sp.set("status", params.status);
+    if (params?.limit) sp.set("limit", String(params.limit));
+    const qs = sp.toString() ? `?${sp.toString()}` : "";
+    return apiClient(`/admin/retry-jobs${qs}`, { method: "GET" });
+  },
+
+  async getMessageTimeline(messageId: string): Promise<ApiResponse<any>> {
+    return apiClient(`/messages/${encodeURIComponent(messageId)}/timeline`, { method: "GET" });
+  },
+};
+
+export interface ReferenceCountry {
+  id: string;
+  countryName: string;
+  iso2: string;
+  iso3: string;
+  callingCode: string;
+  mcc: string;
+  defaultCurrencyCode?: string | null;
+  active: boolean;
+  isShared: boolean;
+}
+
+export interface ReferenceCurrency {
+  id: string;
+  code: string;
+  name: string;
+  symbol: string;
+  decimalPrecision: number;
+  active: boolean;
+}
+
+export interface ReferenceTimezone {
+  id: string;
+  identifier: string;
+  displayName: string;
+  utcOffset: string;
+  region?: string | null;
+}
+
+export interface ReferenceLanguage {
+  id: string;
+  code: string;
+  name: string;
+  nativeName?: string | null;
+}
+
+let refCountriesPromise: Promise<ApiResponse<ReferenceCountry[]>> | null = null;
+let refCurrenciesPromise: Promise<ApiResponse<ReferenceCurrency[]>> | null = null;
+let refTimezonesPromise: Promise<ApiResponse<ReferenceTimezone[]>> | null = null;
+let refLanguagesPromise: Promise<ApiResponse<ReferenceLanguage[]>> | null = null;
+
+export const referenceApi = {
+  async listCountries(search?: string): Promise<ApiResponse<ReferenceCountry[]>> {
+    if (!search?.trim()) {
+      if (!refCountriesPromise) {
+        refCountriesPromise = apiClient<ReferenceCountry[]>("/reference/countries", { method: "GET" }).catch((err) => {
+          refCountriesPromise = null;
+          throw err;
+        });
+      }
+      return refCountriesPromise;
+    }
+    return apiClient<ReferenceCountry[]>(`/reference/countries?search=${encodeURIComponent(search.trim())}`, {
+      method: "GET",
+    });
+  },
+
+  async listCurrencies(search?: string): Promise<ApiResponse<ReferenceCurrency[]>> {
+    if (!search?.trim()) {
+      if (!refCurrenciesPromise) {
+        refCurrenciesPromise = apiClient<ReferenceCurrency[]>("/reference/currencies", { method: "GET" }).catch((err) => {
+          refCurrenciesPromise = null;
+          throw err;
+        });
+      }
+      return refCurrenciesPromise;
+    }
+    return apiClient<ReferenceCurrency[]>(`/reference/currencies?search=${encodeURIComponent(search.trim())}`, {
+      method: "GET",
+    });
+  },
+
+  async listTimezones(search?: string): Promise<ApiResponse<ReferenceTimezone[]>> {
+    if (!search?.trim()) {
+      if (!refTimezonesPromise) {
+        refTimezonesPromise = apiClient<ReferenceTimezone[]>("/reference/timezones", { method: "GET" }).catch((err) => {
+          refTimezonesPromise = null;
+          throw err;
+        });
+      }
+      return refTimezonesPromise;
+    }
+    return apiClient<ReferenceTimezone[]>(`/reference/timezones?search=${encodeURIComponent(search.trim())}`, {
+      method: "GET",
+    });
+  },
+
+  async listLanguages(search?: string): Promise<ApiResponse<ReferenceLanguage[]>> {
+    if (!search?.trim()) {
+      if (!refLanguagesPromise) {
+        refLanguagesPromise = apiClient<ReferenceLanguage[]>("/reference/languages", { method: "GET" }).catch((err) => {
+          refLanguagesPromise = null;
+          throw err;
+        });
+      }
+      return refLanguagesPromise;
+    }
+    return apiClient<ReferenceLanguage[]>(`/reference/languages?search=${encodeURIComponent(search.trim())}`, {
+      method: "GET",
+    });
+  },
+
+  async getCountryMccs(countryId: string): Promise<ApiResponse<string[]>> {
+    return apiClient<string[]>(`/reference/countries/${countryId}/mcc`, { method: "GET" });
+  },
+
+  async getCountryOperators(countryId: string, mcc?: string): Promise<ApiResponse<any[]>> {
+    const qs = mcc ? `?mcc=${encodeURIComponent(mcc)}` : "";
+    return apiClient<any[]>(`/reference/countries/${countryId}/operators${qs}`, { method: "GET" });
+  },
+};

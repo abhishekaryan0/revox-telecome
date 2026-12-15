@@ -35,17 +35,7 @@ interface SenderIdModalProps {
   suppliers: SupplierRecord[];
 }
 
-const COUNTRIES = [
-  { code: "GLOBAL", name: "Global / Multi-Destination" },
-  { code: "BD", name: "Bangladesh (+880)" },
-  { code: "NP", name: "Nepal (+977)" },
-  { code: "IN", name: "India (+91)" },
-  { code: "SG", name: "Singapore (+65)" },
-  { code: "MY", name: "Malaysia (+60)" },
-  { code: "AE", name: "United Arab Emirates (+971)" },
-  { code: "US", name: "United States (+1)" },
-  { code: "GB", name: "United Kingdom (+44)" },
-];
+import { CountrySelect } from "@/components/reference/standardized-selects";
 
 export function SenderIdModal({
   isOpen,
@@ -281,18 +271,16 @@ export function SenderIdModal({
 
               <div>
                 <Label className="text-xs font-semibold text-slate-700">Destination Country</Label>
-                <Select value={countryCode} onValueChange={(v) => setCountryCode(v)}>
-                  <SelectTrigger className="text-xs mt-1">
-                    <SelectValue placeholder="Select country" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {COUNTRIES.map((c) => (
-                      <SelectItem key={c.code} value={c.code}>
-                        {c.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <div className="mt-1">
+                  <CountrySelect
+                    valueKey="iso2"
+                    includeGlobal
+                    value={countryCode}
+                    onChange={(v) => setCountryCode(v)}
+                    placeholder="Select country"
+                    className="h-9 text-xs"
+                  />
+                </div>
               </div>
 
               <div>

@@ -93,6 +93,7 @@ export function Sidebar({ collapsed, setCollapsed }: { collapsed: boolean; setCo
     "Supplier Management": true,
     "SMS Switching": true,
     "Delivery Management": true,
+    "DLR & Retry Management": true,
     "Commercial Management": false,
     "Monitoring & Security": false,
     "System Configuration": false,
@@ -159,6 +160,15 @@ export function Sidebar({ collapsed, setCollapsed }: { collapsed: boolean; setCo
         { name: "DLR Callbacks", href: "/dlr-callbacks", icon: ArrowRightLeft },
         { name: "Failed Messages", href: "/failed-messages", icon: AlertTriangle },
         { name: "Pending Messages", href: "/pending-messages", icon: History },
+      ],
+    },
+    {
+      title: "DLR & Retry Management",
+      items: [
+        { name: "Customer Retry Mgmt", href: "/customer-retry", icon: ShieldAlert },
+        { name: "Country DLR Targets", href: "/country-dlr", icon: Globe },
+        { name: "DLR & Supplier Analytics", href: "/dlr-analytics", icon: Activity },
+        { name: "Retry Monitoring", href: "/retry-monitoring", icon: History },
       ],
     },
     {

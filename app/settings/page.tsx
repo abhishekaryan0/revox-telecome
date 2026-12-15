@@ -6,6 +6,7 @@ import { Settings, CheckCircle2, RotateCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CurrencySelect } from "@/components/reference/standardized-selects";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -97,16 +98,11 @@ export default function SettingsPage() {
             </div>
             <div>
               <label className="block text-slate-600 font-semibold mb-1 font-sans">Base Settlement Currency</label>
-              <Select value={defaultCurrency} onValueChange={(v) => setDefaultCurrency(v)}>
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="USD">USD ($)</SelectItem>
-                  <SelectItem value="NPR">NPR (Rs.)</SelectItem>
-                  <SelectItem value="EUR">EUR (€)</SelectItem>
-                </SelectContent>
-              </Select>
+              <CurrencySelect
+                value={defaultCurrency}
+                onValueChange={(v) => setDefaultCurrency(v)}
+                className="h-9 text-xs font-mono"
+              />
             </div>
           </div>
 

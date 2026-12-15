@@ -20,6 +20,7 @@ import {
   type CustomerRecord,
   ApiClientError,
 } from "@/lib/api-client";
+import { CountrySelect, CurrencySelect } from "@/components/reference/standardized-selects";
 import { StatCard } from "@/components/ui/stat-card";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
 import { toast } from "sonner";
@@ -334,23 +335,22 @@ export default function ClientPricingPage() {
           <div className="grid grid-cols-2 gap-3 font-mono">
             <div>
               <label className="block text-slate-700 font-semibold mb-1">Destination Country *</label>
-              <Input
-                type="text"
-                placeholder="e.g. Bangladesh"
+              <CountrySelect
                 value={formCountry}
-                onChange={(e) => setFormCountry(e.target.value)}
-                className="w-full text-xs"
-                required
+                onChange={(val, c) => {
+                  setFormCountry(val);
+                  if (c?.callingCode) setFormPrefix(c.callingCode);
+                }}
               />
             </div>
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Dial Prefix (e.g. 880) *</label>
+              <label className="block text-slate-700 font-semibold mb-1">Dial Prefix *</label>
               <Input
                 type="text"
-                placeholder="e.g. 880"
+                placeholder="Auto-filled from country"
                 value={formPrefix}
                 onChange={(e) => setFormPrefix(e.target.value)}
-                className="w-full text-xs"
+                className="w-full text-xs bg-slate-50"
                 required
               />
             </div>
@@ -371,16 +371,11 @@ export default function ClientPricingPage() {
             </div>
             <div>
               <label className="block text-slate-700 font-semibold mb-1">Currency</label>
-              <Select value={formCurrency} onValueChange={(v) => setFormCurrency(v)}>
-                <SelectTrigger className="w-full font-mono text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="USD">USD ($)</SelectItem>
-                  <SelectItem value="BDT">BDT (Tk)</SelectItem>
-                  <SelectItem value="EUR">EUR (€)</SelectItem>
-                </SelectContent>
-              </Select>
+              <CurrencySelect
+                value={formCurrency}
+                onValueChange={(v) => setFormCurrency(v)}
+                className="h-9 text-xs font-mono"
+              />
             </div>
           </div>
 
