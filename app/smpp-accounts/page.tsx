@@ -1,10 +1,9 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
 import Link from "next/link";
 import {
   Terminal,
-  Search,
   Plus,
   Radio,
   Copy,
@@ -53,17 +52,31 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatDateTime } from "@/lib/utils";
+import { useServerTable, type ServerPaginationMeta } from "@/hooks/use-server-table";
+import { DataTableToolbar } from "@/components/data-table/DataTableToolbar";
+import { DataTablePagination } from "@/components/data-table/DataTablePagination";
+import { DataTableSortableHead } from "@/components/data-table/DataTableSortableHead";
 
-export default function SmppAccountsPage() {
+function SmppAccountsContent() {
   const [accounts, setAccounts] = useState<CustomerSmppAccountRecord[]>([]);
+  const [pagination, setPagination] = useState<ServerPaginationMeta>({
+    page: 1,
+    limit: 25,
+    total: 0,
+    totalPages: 1,
+  });
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
   const [serverStatus, setServerStatus] = useState<SmppServerStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] = useState("ALL");
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const table = useServerTable({
+    defaultLimit: 25,
+    defaultSortBy: "createdAt",
+    defaultFilters: { status: "ALL" },
+  });
 
   // One-time credential reveal modal
   const [revealedCreds, setRevealedCreds] = useState<{
@@ -102,41 +115,60 @@ export default function SmppAccountsPage() {
 
   const [showPassword, setShowPassword] = useState(false);
 
-  // Fetch Accounts and Customers from database
+  // Fetch Customers and Server Status once on mount
+  useEffect(() => {
+    Promise.all([
+      customersApi.list({ limit: 100 }),
+      smppAccountsApi.getServerStatus().catch(() => null),
+    ])
+      .then(([custRes, srvRes]) => {
+        if (custRes.data) {
+          const activeCusts = custRes.data.items || [];
+          setCustomers(activeCusts);
+          if (activeCusts.length > 0 && !formData.customerId) {
+            setFormData((prev) => ({ ...prev, customerId: activeCusts[0].id }));
+          }
+        }
+        if (srvRes?.data) {
+          setServerStatus(srvRes.data);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Fetch Accounts from database
   const fetchData = useCallback(async () => {
     try {
       setLoading(true);
-      const [accRes, custRes, srvRes] = await Promise.all([
-        smppAccountsApi.list({
-          status: statusFilter === "ALL" ? undefined : statusFilter,
-          search: searchTerm.trim() || undefined,
-        }),
-        customersApi.list({ limit: 100 }),
-        smppAccountsApi.getServerStatus().catch(() => null),
-      ]);
+      const accRes = await smppAccountsApi.list({
+        page: table.queryParams.page,
+        limit: table.queryParams.limit,
+        status: table.queryParams.filters.status === "ALL" ? undefined : table.queryParams.filters.status,
+        search: table.queryParams.search || undefined,
+        startDate: table.queryParams.startDate || undefined,
+        endDate: table.queryParams.endDate || undefined,
+        sortBy: table.queryParams.sortBy,
+        sortOrder: table.queryParams.sortOrder,
+        signal: table.getAbortSignal(),
+      });
 
       if (accRes.data) {
         setAccounts(accRes.data.items || []);
-      }
-      if (custRes.data) {
-        const activeCusts = custRes.data.items || [];
-        setCustomers(activeCusts);
-        if (activeCusts.length > 0 && !formData.customerId) {
-          setFormData((prev) => ({ ...prev, customerId: activeCusts[0].id }));
+        if (accRes.data.pagination) {
+          setPagination(accRes.data.pagination);
         }
       }
-      if (srvRes?.data) {
-        setServerStatus(srvRes.data);
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
+        const msg = err instanceof ApiClientError ? err.message : "Failed to load SMPP accounts";
+        console.error(err);
+        toast.error(msg);
       }
-    } catch (err) {
-      const msg = err instanceof ApiClientError ? err.message : "Failed to load SMPP accounts";
-      console.error(err);
-      toast.error(msg);
     } finally {
       setLoading(false);
       setIsRefreshing(false);
     }
-  }, [statusFilter, searchTerm]);
+  }, [table.queryParams, table.getAbortSignal]);
 
   useEffect(() => {
     fetchData();
@@ -409,37 +441,32 @@ export default function SmppAccountsPage() {
 
       {/* Search and Table Card */}
       <Card className="overflow-hidden">
-        <div className="p-3 border-b border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 bg-slate-50/50">
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <div className="relative w-full sm:w-72 font-mono">
-              <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
-              <Input
-                type="text"
-                placeholder="Search by System ID, customer or IP..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-8 pr-3 font-mono text-xs bg-white"
-              />
-            </div>
-
-            <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v)}>
-              <SelectTrigger className="h-8 w-auto min-w-[120px] text-xs font-mono bg-white">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">All Status</SelectItem>
-                <SelectItem value="ACTIVE">Active</SelectItem>
-                <SelectItem value="PENDING">Pending</SelectItem>
-                <SelectItem value="SUSPENDED">Suspended</SelectItem>
-                <SelectItem value="INACTIVE">Inactive</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <span className="text-xs font-mono text-slate-400">
-            {accounts.length} Provisioned {accounts.length === 1 ? "Account" : "Accounts"}
-          </span>
-        </div>
+        <DataTableToolbar
+          searchValue={table.searchInput}
+          onSearchChange={table.setSearchInput}
+          searchPlaceholder="Search by System ID, customer or IP..."
+          filters={[
+            {
+              key: "status",
+              label: "Status",
+              value: table.filters.status,
+              options: [
+                { label: "All Status", value: "ALL" },
+                { label: "Active", value: "ACTIVE" },
+                { label: "Pending", value: "PENDING" },
+                { label: "Suspended", value: "SUSPENDED" },
+                { label: "Inactive", value: "INACTIVE" },
+              ],
+              onChange: (v) => table.setFilter("status", v),
+            },
+          ]}
+          startDate={table.startDate}
+          endDate={table.endDate}
+          onStartDateChange={table.setStartDate}
+          onEndDateChange={table.setEndDate}
+          hasActiveFilters={table.hasActiveFilters}
+          onResetFilters={table.resetFilters}
+        />
 
         {loading ? (
           <div className="p-12 text-center text-slate-500 font-sans">
@@ -472,15 +499,43 @@ export default function SmppAccountsPage() {
             <Table className="w-full text-xs text-left">
               <TableHeader className="bg-slate-100 text-slate-600 font-mono text-[11px] uppercase border-b border-slate-200">
                 <TableRow>
-                  <TableHead className="py-2.5 px-3">System ID / Code</TableHead>
+                  <DataTableSortableHead
+                    label="System ID / Code"
+                    field="systemId"
+                    sortBy={table.sortBy}
+                    sortOrder={table.sortOrder}
+                    onSort={table.toggleSort}
+                    className="py-2.5 px-3"
+                  />
                   <TableHead className="py-2.5 px-3">Customer Company</TableHead>
                   <TableHead className="py-2.5 px-3">Host & Port</TableHead>
                   <TableHead className="py-2.5 px-3">Bind Type</TableHead>
                   <TableHead className="py-2.5 px-3">Sessions (Act/Max)</TableHead>
-                  <TableHead className="py-2.5 px-3">TPS Limit</TableHead>
+                  <DataTableSortableHead
+                    label="TPS Limit"
+                    field="tpsLimit"
+                    sortBy={table.sortBy}
+                    sortOrder={table.sortOrder}
+                    onSort={table.toggleSort}
+                    className="py-2.5 px-3"
+                  />
                   <TableHead className="py-2.5 px-3">Whitelisted IPs</TableHead>
-                  <TableHead className="py-2.5 px-3">Created / Last Conn</TableHead>
-                  <TableHead className="py-2.5 px-3">Status</TableHead>
+                  <DataTableSortableHead
+                    label="Created / Last Conn"
+                    field="createdAt"
+                    sortBy={table.sortBy}
+                    sortOrder={table.sortOrder}
+                    onSort={table.toggleSort}
+                    className="py-2.5 px-3"
+                  />
+                  <DataTableSortableHead
+                    label="Status"
+                    field="accountStatus"
+                    sortBy={table.sortBy}
+                    sortOrder={table.sortOrder}
+                    onSort={table.toggleSort}
+                    className="py-2.5 px-3"
+                  />
                   <TableHead className="py-2.5 px-3 text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -627,6 +682,12 @@ export default function SmppAccountsPage() {
             </Table>
           </div>
         )}
+        <DataTablePagination
+          pagination={pagination}
+          onPageChange={table.setPage}
+          onLimitChange={table.setLimit}
+          loading={loading}
+        />
       </Card>
 
       {/* Provision SMPP Account Modal */}
@@ -1048,5 +1109,13 @@ export default function SmppAccountsPage() {
         </Modal>
       )}
     </div>
+  );
+}
+
+export default function SmppAccountsPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading SMPP accounts...</div>}>
+      <SmppAccountsContent />
+    </Suspense>
   );
 }

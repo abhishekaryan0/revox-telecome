@@ -1,10 +1,9 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
 import Link from "next/link";
 import {
   FileText,
-  Search,
   CheckCircle2,
   AlertTriangle,
   Clock,
@@ -22,7 +21,6 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { StatCard } from "@/components/ui/stat-card";
 import { formatNumber, formatDateTime } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import {
   Table,
@@ -32,21 +30,15 @@ import {
   TableHead,
   TableCell,
 } from "@/components/ui/table";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { toast } from "sonner";
+import { useServerTable, type ServerPaginationMeta } from "@/hooks/use-server-table";
+import { DataTableToolbar } from "@/components/data-table/DataTableToolbar";
+import { DataTablePagination } from "@/components/data-table/DataTablePagination";
 
-export default function DlrPage() {
+function DlrContent() {
   const [dlrRecords, setDlrRecords] = useState<GatewayMessageRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] = useState("ALL");
   const [stats, setStats] = useState({
     totalSubmitted: 0,
     delivered: 0,
@@ -55,21 +47,32 @@ export default function DlrPage() {
     expired: 0,
     unknown: 0,
   });
-  const [pagination, setPagination] = useState({
+  const [pagination, setPagination] = useState<ServerPaginationMeta>({
     page: 1,
-    limit: 50,
+    limit: 25,
     total: 0,
     totalPages: 1,
+  });
+
+  const table = useServerTable({
+    defaultLimit: 25,
+    defaultSortBy: "createdAt",
+    defaultFilters: { status: "ALL" },
   });
 
   const fetchDlrRecords = useCallback(async () => {
     try {
       setLoading(true);
       const res = await customersApi.listAllMessages({
-        page: pagination.page,
-        limit: pagination.limit,
-        status: statusFilter === "ALL" ? undefined : statusFilter,
-        search: searchTerm.trim() || undefined,
+        page: table.queryParams.page,
+        limit: table.queryParams.limit,
+        status: table.queryParams.filters.status === "ALL" ? undefined : table.queryParams.filters.status,
+        search: table.queryParams.search || undefined,
+        startDate: table.queryParams.startDate || undefined,
+        endDate: table.queryParams.endDate || undefined,
+        sortBy: table.queryParams.sortBy,
+        sortOrder: table.queryParams.sortOrder,
+        signal: table.getAbortSignal(),
       });
 
       if (res.data) {
@@ -81,15 +84,17 @@ export default function DlrPage() {
           setPagination(res.data.pagination);
         }
       }
-    } catch (err) {
-      const msg = err instanceof ApiClientError ? err.message : "Failed to load DLR records";
-      console.error(err);
-      toast.error(msg);
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
+        const msg = err instanceof ApiClientError ? err.message : "Failed to load DLR records";
+        console.error(err);
+        toast.error(msg);
+      }
     } finally {
       setLoading(false);
       setIsRefreshing(false);
     }
-  }, [pagination.page, pagination.limit, statusFilter, searchTerm]);
+  }, [table.queryParams, table.getAbortSignal]);
 
   useEffect(() => {
     fetchDlrRecords();
@@ -191,36 +196,31 @@ export default function DlrPage() {
 
       {/* Search and Table Card */}
       <Card className="overflow-hidden">
-        <div className="p-3 border-b border-slate-200 flex flex-col md:flex-row items-center justify-between gap-3 bg-slate-50/50">
-          <div className="relative w-full md:w-80 font-mono">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
-            <Input
-              type="text"
-              placeholder="Search by MsgID, supplier ID, MSISDN..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-8 pr-3 font-mono text-xs bg-white"
-            />
-          </div>
-
-          <div className="flex items-center gap-2 font-mono text-xs">
-            <span className="text-slate-500 text-[11px]">Normalized Status:</span>
-            <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v)}>
-              <SelectTrigger className="h-8 w-auto min-w-[130px] text-xs bg-white">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">All Statuses</SelectItem>
-                <SelectItem value="DELIVRD">DELIVRD</SelectItem>
-                <SelectItem value="UNDELIV">UNDELIV</SelectItem>
-                <SelectItem value="PENDING">PENDING</SelectItem>
-              </SelectContent>
-            </Select>
-            <span className="text-xs font-mono text-slate-400 ml-2">
-              {dlrRecords.length} records
-            </span>
-          </div>
-        </div>
+        <DataTableToolbar
+          searchValue={table.searchInput}
+          onSearchChange={table.setSearchInput}
+          searchPlaceholder="Search by MsgID, supplier ID, MSISDN..."
+          filters={[
+            {
+              key: "status",
+              label: "Normalized Status",
+              value: table.filters.status,
+              options: [
+                { label: "All Statuses", value: "ALL" },
+                { label: "DELIVRD", value: "DELIVRD" },
+                { label: "UNDELIV", value: "UNDELIV" },
+                { label: "PENDING", value: "PENDING" },
+              ],
+              onChange: (v) => table.setFilter("status", v),
+            },
+          ]}
+          startDate={table.startDate}
+          endDate={table.endDate}
+          onStartDateChange={table.setStartDate}
+          onEndDateChange={table.setEndDate}
+          hasActiveFilters={table.hasActiveFilters}
+          onResetFilters={table.resetFilters}
+        />
 
         {loading ? (
           <div className="p-12 text-center text-slate-500 font-sans">
@@ -317,7 +317,21 @@ export default function DlrPage() {
             </Table>
           </div>
         )}
+        <DataTablePagination
+          pagination={pagination}
+          onPageChange={table.setPage}
+          onLimitChange={table.setLimit}
+          loading={loading}
+        />
       </Card>
     </div>
+  );
+}
+
+export default function DlrPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading DLR center...</div>}>
+      <DlrContent />
+    </Suspense>
   );
 }

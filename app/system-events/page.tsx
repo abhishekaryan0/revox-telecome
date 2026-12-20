@@ -1,52 +1,69 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
-import { Bell, Search, RefreshCw, Filter, AlertTriangle, ShieldCheck, CheckCircle2 } from "lucide-react";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
+import { Bell, RefreshCw } from "lucide-react";
 import { monitoringApi, SystemEventRecord } from "@/lib/api-client";
 import { formatDateTime } from "@/lib/utils";
-import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useServerTable, type ServerPaginationMeta } from "@/hooks/use-server-table";
+import { DataTableToolbar } from "@/components/data-table/DataTableToolbar";
+import { DataTablePagination } from "@/components/data-table/DataTablePagination";
 
-export default function SystemEventsPage() {
+function SystemEventsContent() {
   const [events, setEvents] = useState<SystemEventRecord[]>([]);
+  const [pagination, setPagination] = useState<ServerPaginationMeta>({
+    page: 1,
+    limit: 25,
+    total: 0,
+    totalPages: 1,
+  });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [severityFilter, setSeverityFilter] = useState("ALL");
-  const [categoryFilter, setCategoryFilter] = useState("ALL");
+
+  const table = useServerTable({
+    defaultLimit: 25,
+    defaultFilters: { severity: "ALL", category: "ALL" },
+  });
 
   const fetchEvents = useCallback(async (isSilent = false) => {
     if (!isSilent) setLoading(true);
     else setRefreshing(true);
     try {
-      const res = await monitoringApi.getSystemEvents(100);
-      if (res.success && Array.isArray(res.data)) {
-        setEvents(res.data);
+      const res = await monitoringApi.getSystemEvents({
+        page: table.queryParams.page,
+        limit: table.queryParams.limit,
+        search: table.queryParams.search,
+        severity: table.queryParams.filters.severity,
+        category: table.queryParams.filters.category,
+        startDate: table.queryParams.startDate,
+        endDate: table.queryParams.endDate,
+        sortBy: table.queryParams.sortBy,
+        sortOrder: table.queryParams.sortOrder,
+        signal: table.getAbortSignal(),
+      });
+      if (res.success && res.data) {
+        const items = Array.isArray(res.data) ? res.data : res.data.items || [];
+        setEvents(items);
+        if (!Array.isArray(res.data) && res.data.pagination) {
+          setPagination(res.data.pagination);
+        }
       }
-    } catch (err) {
-      console.error("Failed to load system events:", err);
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
+        console.error("Failed to load system events:", err);
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [table.queryParams, table.getAbortSignal]);
 
   useEffect(() => {
     fetchEvents();
   }, [fetchEvents]);
 
-  const filtered = events.filter((evt) => {
-    const matchesSearch =
-      evt.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      evt.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      evt.category.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      evt.actor.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesSev = severityFilter === "ALL" || evt.severity === severityFilter;
-    const matchesCat = categoryFilter === "ALL" || evt.category === categoryFilter;
-    return matchesSearch && matchesSev && matchesCat;
-  });
+  const filtered = events;
 
   return (
     <div className="space-y-5">
@@ -79,53 +96,48 @@ export default function SystemEventsPage() {
         </div>
       </div>
 
-      <Card className="p-3 flex flex-wrap items-center justify-between gap-3 font-mono text-xs border border-slate-200 shadow-xs">
-        <div className="relative w-72">
-          <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
-          <Input
-            type="text"
-            placeholder="Search events, actor, details..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-8 pr-3 h-8 text-xs font-mono"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-1.5">
-            <span className="text-slate-500 text-[11px]">Category:</span>
-            <Select value={categoryFilter} onValueChange={(v) => setCategoryFilter(v)}>
-              <SelectTrigger className="h-8 w-auto min-w-[120px] text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">All Categories</SelectItem>
-                <SelectItem value="SMPP">SMPP</SelectItem>
-                <SelectItem value="HTTP">HTTP</SelectItem>
-                <SelectItem value="Routing">Routing</SelectItem>
-                <SelectItem value="Supplier">Supplier</SelectItem>
-                <SelectItem value="Security">Security</SelectItem>
-                <SelectItem value="Billing">Billing</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <span className="text-slate-500 text-[11px]">Severity:</span>
-            <Select value={severityFilter} onValueChange={(v) => setSeverityFilter(v)}>
-              <SelectTrigger className="h-8 w-auto min-w-[120px] text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">All Severities</SelectItem>
-                <SelectItem value="Info">Info</SelectItem>
-                <SelectItem value="Warning">Warning</SelectItem>
-                <SelectItem value="Error">Error</SelectItem>
-                <SelectItem value="Critical">Critical</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
+      <Card className="overflow-hidden border border-slate-200 shadow-xs">
+        <DataTableToolbar
+          searchValue={table.searchInput}
+          onSearchChange={table.setSearchInput}
+          searchPlaceholder="Search events, actor, details..."
+          filters={[
+            {
+              key: "category",
+              label: "Category",
+              value: table.filters.category,
+              options: [
+                { label: "All Categories", value: "ALL" },
+                { label: "SMPP", value: "SMPP" },
+                { label: "HTTP", value: "HTTP" },
+                { label: "Routing", value: "Routing" },
+                { label: "Supplier", value: "Supplier" },
+                { label: "Security", value: "Security" },
+                { label: "Billing", value: "Billing" },
+              ],
+              onChange: (v) => table.setFilter("category", v),
+            },
+            {
+              key: "severity",
+              label: "Severity",
+              value: table.filters.severity,
+              options: [
+                { label: "All Severities", value: "ALL" },
+                { label: "Info", value: "Info" },
+                { label: "Warning", value: "Warning" },
+                { label: "Error", value: "Error" },
+                { label: "Critical", value: "Critical" },
+              ],
+              onChange: (v) => table.setFilter("severity", v),
+            },
+          ]}
+          startDate={table.startDate}
+          endDate={table.endDate}
+          onStartDateChange={table.setStartDate}
+          onEndDateChange={table.setEndDate}
+          hasActiveFilters={table.hasActiveFilters}
+          onResetFilters={table.resetFilters}
+        />
       </Card>
 
       {loading ? (
@@ -138,7 +150,7 @@ export default function SystemEventsPage() {
           <Bell className="w-8 h-8 text-slate-400 mx-auto" />
           <h3 className="text-sm font-semibold text-slate-800 font-sans">No System Events Recorded</h3>
           <p className="text-xs text-slate-500 font-mono max-w-sm mx-auto">
-            {searchTerm || severityFilter !== "ALL" || categoryFilter !== "ALL"
+            {table.hasActiveFilters
               ? "No system events match your selected search or filter criteria."
               : "System and operational events will stream here automatically."}
           </p>
@@ -183,6 +195,22 @@ export default function SystemEventsPage() {
           ))}
         </div>
       )}
+      <Card className="overflow-hidden border border-slate-200 shadow-xs">
+        <DataTablePagination
+          pagination={pagination}
+          onPageChange={table.setPage}
+          onLimitChange={table.setLimit}
+          loading={loading}
+        />
+      </Card>
     </div>
+  );
+}
+
+export default function SystemEventsPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading system events...</div>}>
+      <SystemEventsContent />
+    </Suspense>
   );
 }

@@ -1,10 +1,9 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
 import Link from "next/link";
 import {
   Users,
-  Search,
   Plus,
   KeyRound,
   Copy,
@@ -33,9 +32,19 @@ import { Card } from "@/components/ui/card";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StatCard } from "@/components/ui/stat-card";
+import { useServerTable, type ServerPaginationMeta } from "@/hooks/use-server-table";
+import { DataTableToolbar } from "@/components/data-table/DataTableToolbar";
+import { DataTablePagination } from "@/components/data-table/DataTablePagination";
+import { DataTableSortableHead } from "@/components/data-table/DataTableSortableHead";
 
-export default function CustomersPage() {
+function CustomersContent() {
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
+  const [pagination, setPagination] = useState<ServerPaginationMeta>({
+    page: 1,
+    limit: 25,
+    total: 0,
+    totalPages: 1,
+  });
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState({
     totalCustomers: 0,
@@ -44,9 +53,11 @@ export default function CustomersPage() {
     totalTpsCapacity: 0,
   });
 
-  const [searchTerm, setSearchTerm] = useState("");
-  const [connectionFilter, setConnectionFilter] = useState<string>("ALL");
-  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const table = useServerTable({
+    defaultLimit: 25,
+    defaultSortBy: "createdAt",
+    defaultFilters: { connectionType: "ALL", status: "ALL" },
+  });
 
   // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -82,22 +93,32 @@ export default function CustomersPage() {
     try {
       setLoading(true);
       const res = await customersApi.list({
-        search: searchTerm || undefined,
-        connectionType: connectionFilter,
-        status: statusFilter,
+        page: table.queryParams.page,
+        limit: table.queryParams.limit,
+        search: table.queryParams.search || undefined,
+        connectionType: table.queryParams.filters.connectionType,
+        status: table.queryParams.filters.status,
+        sortBy: table.queryParams.sortBy,
+        sortOrder: table.queryParams.sortOrder,
+        startDate: table.queryParams.startDate || undefined,
+        endDate: table.queryParams.endDate || undefined,
+        signal: table.getAbortSignal(),
       });
 
       if (res.data) {
         setCustomers(res.data.items || []);
+        if (res.data.pagination) setPagination(res.data.pagination);
         if (res.data.stats) setStats(res.data.stats);
       }
     } catch (err: any) {
-      console.error("Failed to fetch customers:", err);
-      toast.error("Failed to load customers from backend API");
+      if (err?.name !== "AbortError") {
+        console.error("Failed to fetch customers:", err);
+        toast.error("Failed to load customers from backend API");
+      }
     } finally {
       setLoading(false);
     }
-  }, [searchTerm, connectionFilter, statusFilter]);
+  }, [table.queryParams, table.getAbortSignal]);
 
   useEffect(() => {
     fetchCustomers();
@@ -245,66 +266,86 @@ export default function CustomersPage() {
       </div>
 
       {/* Filter and Search Bar */}
-      <Card className="p-3 flex flex-col md:flex-row items-center justify-between gap-3 text-xs">
-        <div className="relative w-full md:w-80">
-          <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
-          <Input
-            type="text"
-            placeholder="Search by customer name, code, contact..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-8 pr-3 font-mono"
-          />
-        </div>
-
-        <div className="flex items-center gap-2 w-full md:w-auto">
-          <div className="flex items-center gap-1.5">
-            <span className="text-slate-500 font-mono text-[11px]">Protocol:</span>
-            <Select value={connectionFilter} onValueChange={(v) => setConnectionFilter(v)}>
-              <SelectTrigger className="font-mono h-7 w-auto min-w-[130px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">All Protocols</SelectItem>
-                <SelectItem value="HTTP">HTTP API Only</SelectItem>
-                <SelectItem value="SMPP">SMPP Server Only</SelectItem>
-                <SelectItem value="BOTH">Both (HTTP & SMPP)</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <span className="text-slate-500 font-mono text-[11px]">Status:</span>
-            <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v)}>
-              <SelectTrigger className="font-mono h-7 w-auto min-w-[130px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">All Statuses</SelectItem>
-                <SelectItem value="ACTIVE">Active</SelectItem>
-                <SelectItem value="SUSPENDED">Suspended</SelectItem>
-                <SelectItem value="INACTIVE">Inactive</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-      </Card>
-
       {/* Customers Data Table */}
       <Card className="overflow-hidden">
+        <DataTableToolbar
+          searchValue={table.searchInput}
+          onSearchChange={table.setSearchInput}
+          searchPlaceholder="Search by customer name, code, company, email..."
+          filters={[
+            {
+              key: "connectionType",
+              label: "Protocol",
+              value: table.filters.connectionType,
+              options: [
+                { label: "All Protocols", value: "ALL" },
+                { label: "HTTP API Only", value: "HTTP" },
+                { label: "SMPP Server Only", value: "SMPP" },
+                { label: "Both (HTTP & SMPP)", value: "BOTH" },
+              ],
+              onChange: (v) => table.setFilter("connectionType", v),
+            },
+            {
+              key: "status",
+              label: "Status",
+              value: table.filters.status,
+              options: [
+                { label: "All Statuses", value: "ALL" },
+                { label: "Active", value: "ACTIVE" },
+                { label: "Suspended", value: "SUSPENDED" },
+                { label: "Inactive", value: "INACTIVE" },
+              ],
+              onChange: (v) => table.setFilter("status", v),
+            },
+          ]}
+          startDate={table.startDate}
+          endDate={table.endDate}
+          onStartDateChange={table.setStartDate}
+          onEndDateChange={table.setEndDate}
+          hasActiveFilters={table.hasActiveFilters}
+          onResetFilters={table.resetFilters}
+        />
         <div className="overflow-x-auto">
           <Table className="w-full text-xs text-left">
             <TableHeader className="bg-slate-100 text-slate-600 font-mono text-[11px] uppercase border-b border-slate-200">
               <TableRow>
-                <TableHead className="py-2.5 px-3">Customer Code</TableHead>
-                <TableHead className="py-2.5 px-3 font-sans">Customer / Company</TableHead>
+                <DataTableSortableHead
+                  label="Customer Code"
+                  field="customerCode"
+                  sortBy={table.sortBy}
+                  sortOrder={table.sortOrder}
+                  onSort={table.toggleSort}
+                  className="py-2.5 px-3"
+                />
+                <DataTableSortableHead
+                  label="Customer / Company"
+                  field="displayName"
+                  sortBy={table.sortBy}
+                  sortOrder={table.sortOrder}
+                  onSort={table.toggleSort}
+                  className="py-2.5 px-3 font-sans"
+                />
                 <TableHead className="py-2.5 px-3">Country</TableHead>
                 <TableHead className="py-2.5 px-3">Protocol</TableHead>
-                <TableHead className="py-2.5 px-3">Max TPS</TableHead>
+                <DataTableSortableHead
+                  label="Max TPS"
+                  field="maximumTPS"
+                  sortBy={table.sortBy}
+                  sortOrder={table.sortOrder}
+                  onSort={table.toggleSort}
+                  className="py-2.5 px-3"
+                />
                 <TableHead className="py-2.5 px-3">Wallet Balance</TableHead>
                 <TableHead className="py-2.5 px-3">Credit Limit</TableHead>
                 <TableHead className="py-2.5 px-3">API Keys</TableHead>
-                <TableHead className="py-2.5 px-3">Status</TableHead>
+                <DataTableSortableHead
+                  label="Status"
+                  field="accountStatus"
+                  sortBy={table.sortBy}
+                  sortOrder={table.sortOrder}
+                  onSort={table.toggleSort}
+                  className="py-2.5 px-3"
+                />
                 <TableHead className="py-2.5 px-3 text-right font-sans">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -416,6 +457,12 @@ export default function CustomersPage() {
             </TableBody>
           </Table>
         </div>
+        <DataTablePagination
+          pagination={pagination}
+          onPageChange={table.setPage}
+          onLimitChange={table.setLimit}
+          loading={loading}
+        />
       </Card>
 
       {/* One-Time API Key Reveal Modal */}
@@ -655,5 +702,13 @@ export default function CustomersPage() {
         </form>
       </Modal>
     </div>
+  );
+}
+
+export default function CustomersPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading customers...</div>}>
+      <CustomersContent />
+    </Suspense>
   );
 }

@@ -1,49 +1,67 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
-import { History, Search, RefreshCw, UserCheck, Shield } from "lucide-react";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
+import { History, RefreshCw } from "lucide-react";
 import { monitoringApi, AuditLogRecord } from "@/lib/api-client";
 import { formatDateTime } from "@/lib/utils";
-import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
+import { useServerTable, type ServerPaginationMeta } from "@/hooks/use-server-table";
+import { DataTableToolbar } from "@/components/data-table/DataTableToolbar";
+import { DataTablePagination } from "@/components/data-table/DataTablePagination";
 
-export default function AuditLogsPage() {
+function AuditLogsContent() {
   const [logs, setLogs] = useState<AuditLogRecord[]>([]);
+  const [pagination, setPagination] = useState<ServerPaginationMeta>({
+    page: 1,
+    limit: 25,
+    total: 0,
+    totalPages: 1,
+  });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [searchTerm, setSearchTerm] = useState("");
+
+  const table = useServerTable({
+    defaultLimit: 25,
+  });
 
   const fetchLogs = useCallback(async (isSilent = false) => {
     if (!isSilent) setLoading(true);
     else setRefreshing(true);
     try {
-      const res = await monitoringApi.getAuditLogs(100);
-      if (res.success && Array.isArray(res.data)) {
-        setLogs(res.data);
+      const res = await monitoringApi.getAuditLogs({
+        page: table.queryParams.page,
+        limit: table.queryParams.limit,
+        search: table.queryParams.search,
+        startDate: table.queryParams.startDate,
+        endDate: table.queryParams.endDate,
+        sortBy: table.queryParams.sortBy,
+        sortOrder: table.queryParams.sortOrder,
+        signal: table.getAbortSignal(),
+      });
+      if (res.success && res.data) {
+        const items = Array.isArray(res.data) ? res.data : res.data.items || [];
+        setLogs(items);
+        if (!Array.isArray(res.data) && res.data.pagination) {
+          setPagination(res.data.pagination);
+        }
       }
-    } catch (err) {
-      console.error("Failed to load audit logs:", err);
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
+        console.error("Failed to load audit logs:", err);
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [table.queryParams, table.getAbortSignal]);
 
   useEffect(() => {
     fetchLogs();
   }, [fetchLogs]);
 
-  const filtered = logs.filter(
-    (l) =>
-      l.adminUser.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      l.action.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      l.details.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      l.resourceType.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      l.resourceId.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      l.ipAddress.includes(searchTerm)
-  );
+  const filtered = logs;
 
   return (
     <div className="space-y-5">
@@ -77,21 +95,17 @@ export default function AuditLogsPage() {
       </div>
 
       <Card className="overflow-hidden border border-slate-200 shadow-xs">
-        <div className="p-3 border-b border-slate-200 flex items-center justify-between gap-3 font-mono">
-          <div className="relative w-80">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
-            <Input
-              type="text"
-              placeholder="Search audit trail, user, action..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-8 pr-3 h-8 text-xs font-mono"
-            />
-          </div>
-          <div className="text-xs text-slate-500 font-mono">
-            Showing <span className="font-bold text-slate-800">{filtered.length}</span> of {logs.length} logged actions
-          </div>
-        </div>
+        <DataTableToolbar
+          searchValue={table.searchInput}
+          onSearchChange={table.setSearchInput}
+          searchPlaceholder="Search audit trail, user, action, IP..."
+          startDate={table.startDate}
+          endDate={table.endDate}
+          onStartDateChange={table.setStartDate}
+          onEndDateChange={table.setEndDate}
+          hasActiveFilters={table.hasActiveFilters}
+          onResetFilters={table.resetFilters}
+        />
 
         {loading ? (
           <div className="py-20 flex flex-col items-center justify-center text-slate-500 space-y-3 font-mono">
@@ -103,7 +117,7 @@ export default function AuditLogsPage() {
             <History className="w-8 h-8 text-slate-400 mx-auto" />
             <h3 className="text-sm font-semibold text-slate-800 font-sans">No Administrative Audit Records Found</h3>
             <p className="text-xs text-slate-500 font-mono max-w-sm mx-auto">
-              {searchTerm
+              {table.hasActiveFilters
                 ? "No audit records match your search criteria."
                 : "Administrative actions performed in the Super Admin console will be logged here."}
             </p>
@@ -148,7 +162,21 @@ export default function AuditLogsPage() {
             </Table>
           </div>
         )}
+        <DataTablePagination
+          pagination={pagination}
+          onPageChange={table.setPage}
+          onLimitChange={table.setLimit}
+          loading={loading}
+        />
       </Card>
     </div>
+  );
+}
+
+export default function AuditLogsPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading audit logs...</div>}>
+      <AuditLogsContent />
+    </Suspense>
   );
 }

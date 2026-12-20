@@ -1,18 +1,14 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
 import Link from "next/link";
 import {
   Layers,
-  Search,
-  Filter,
   Download,
   RotateCw,
   ExternalLink,
   Calendar,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   TrendingUp,
   Clock,
   ShieldCheck,
@@ -37,8 +33,11 @@ import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useServerTable, type ServerPaginationMeta } from "@/hooks/use-server-table";
+import { DataTableToolbar } from "@/components/data-table/DataTableToolbar";
+import { DataTablePagination } from "@/components/data-table/DataTablePagination";
 
-export default function TrafficPage() {
+function TrafficContent() {
   const [messages, setMessages] = useState<TrafficMessageRecord[]>([]);
   const [summary, setSummary] = useState<TrafficSummaryRecord | null>(null);
   const [suppliers, setSuppliers] = useState<SupplierRecord[]>([]);
@@ -47,16 +46,17 @@ export default function TrafficPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
 
-  // Pagination & Filtering
-  const [page, setPage] = useState(1);
-  const [limit] = useState(25);
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
+  const [pagination, setPagination] = useState<ServerPaginationMeta>({
+    page: 1,
+    limit: 25,
+    total: 0,
+    totalPages: 1,
+  });
 
-  const [searchTerm, setSearchTerm] = useState("");
-  const [customerFilter, setCustomerFilter] = useState("ALL");
-  const [supplierFilter, setSupplierFilter] = useState("ALL");
-  const [statusFilter, setStatusFilter] = useState("ALL");
+  const table = useServerTable({
+    defaultLimit: 25,
+    defaultFilters: { customerId: "ALL", supplierId: "ALL", status: "ALL" },
+  });
 
   // Load summary and filter options
   const loadInitialData = useCallback(async () => {
@@ -95,19 +95,23 @@ export default function TrafficPage() {
     setLoadingMessages(true);
     try {
       const res = await trafficApi.getMessages({
-        page,
-        limit,
-        status: statusFilter !== "ALL" ? statusFilter : undefined,
-        customerId: customerFilter !== "ALL" ? customerFilter : undefined,
-        supplierId: supplierFilter !== "ALL" ? supplierFilter : undefined,
-        search: searchTerm.trim() || undefined,
+        page: table.queryParams.page,
+        limit: table.queryParams.limit,
+        status: table.queryParams.filters.status !== "ALL" ? table.queryParams.filters.status : undefined,
+        customerId: table.queryParams.filters.customerId !== "ALL" ? table.queryParams.filters.customerId : undefined,
+        supplierId: table.queryParams.filters.supplierId !== "ALL" ? table.queryParams.filters.supplierId : undefined,
+        search: table.queryParams.search || undefined,
       });
 
       if (res.success && res.data) {
         setMessages(res.data.items || []);
         if (res.data.meta) {
-          setTotalPages(res.data.meta.totalPages || 1);
-          setTotalCount(res.data.meta.total || 0);
+          setPagination({
+            page: table.queryParams.page,
+            limit: table.queryParams.limit,
+            total: res.data.meta.total || 0,
+            totalPages: res.data.meta.totalPages || 1,
+          });
         }
       }
     } catch (err: any) {
@@ -115,7 +119,7 @@ export default function TrafficPage() {
     } finally {
       setLoadingMessages(false);
     }
-  }, [page, limit, statusFilter, customerFilter, supplierFilter, searchTerm]);
+  }, [table.queryParams]);
 
   useEffect(() => {
     fetchMessages();
@@ -183,7 +187,7 @@ export default function TrafficPage() {
               SMS Traffic Management & Switching Logs
             </h1>
             <span className="text-[10px] font-mono font-bold bg-blue-100 text-blue-800 px-2 py-0.5 rounded uppercase">
-              {totalCount} Total Records
+              {pagination.total} Total Records
             </span>
           </div>
           <p className="text-xs text-slate-500 font-mono mt-0.5">
@@ -239,92 +243,56 @@ export default function TrafficPage() {
         </div>
       )}
 
-      {/* Advanced Filter Bar */}
-      <Card className="p-3.5 space-y-3 text-xs font-mono">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
-            <Input
-              type="text"
-              placeholder="Search MsgID, Destination, Sender..."
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setPage(1);
-              }}
-              className="w-full pl-8 pr-3 text-xs font-mono h-8"
-            />
-          </div>
-
-          <div>
-            <Select
-              value={customerFilter}
-              onValueChange={(v) => {
-                setCustomerFilter(v);
-                setPage(1);
-              }}
-            >
-              <SelectTrigger className="w-full text-xs font-sans h-8">
-                <SelectValue placeholder="All Customers" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">All Customers</SelectItem>
-                {customers.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {c.companyName || c.customerCode || c.id}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div>
-            <Select
-              value={supplierFilter}
-              onValueChange={(v) => {
-                setSupplierFilter(v);
-                setPage(1);
-              }}
-            >
-              <SelectTrigger className="w-full text-xs font-sans h-8">
-                <SelectValue placeholder="All Suppliers" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">All Suppliers</SelectItem>
-                {suppliers.map((s) => (
-                  <SelectItem key={s.id} value={s.id}>
-                    {s.name} ({s.protocol})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div>
-            <Select
-              value={statusFilter}
-              onValueChange={(v) => {
-                setStatusFilter(v);
-                setPage(1);
-              }}
-            >
-              <SelectTrigger className="w-full text-xs font-mono h-8">
-                <SelectValue placeholder="All Statuses" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">All Statuses</SelectItem>
-                <SelectItem value="DELIVERED">DELIVERED</SelectItem>
-                <SelectItem value="SUBMITTED">SUBMITTED</SelectItem>
-                <SelectItem value="FAILED">FAILED</SelectItem>
-                <SelectItem value="QUEUED">QUEUED</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-      </Card>
-
       {/* Traffic Table */}
       <Card className="overflow-hidden">
+        <DataTableToolbar
+          searchValue={table.searchInput}
+          onSearchChange={table.setSearchInput}
+          searchPlaceholder="Search MsgID, Destination, Sender..."
+          filters={[
+            {
+              key: "customerId",
+              label: "Customer",
+              value: table.filters.customerId,
+              options: [
+                { label: "All Customers", value: "ALL" },
+                ...customers.map((c) => ({
+                  label: c.companyName || c.customerCode || c.id,
+                  value: c.id,
+                })),
+              ],
+              onChange: (v) => table.setFilter("customerId", v),
+            },
+            {
+              key: "supplierId",
+              label: "Supplier",
+              value: table.filters.supplierId,
+              options: [
+                { label: "All Suppliers", value: "ALL" },
+                ...suppliers.map((s) => ({
+                  label: `${s.name} (${s.protocol})`,
+                  value: s.id,
+                })),
+              ],
+              onChange: (v) => table.setFilter("supplierId", v),
+            },
+            {
+              key: "status",
+              label: "Status",
+              value: table.filters.status,
+              options: [
+                { label: "All Statuses", value: "ALL" },
+                { label: "DELIVERED", value: "DELIVERED" },
+                { label: "SUBMITTED", value: "SUBMITTED" },
+                { label: "FAILED", value: "FAILED" },
+                { label: "QUEUED", value: "QUEUED" },
+              ],
+              onChange: (v) => table.setFilter("status", v),
+            },
+          ]}
+          hasActiveFilters={table.hasActiveFilters}
+          onResetFilters={table.resetFilters}
+        />
         {loadingMessages ? (
           <div className="p-12 text-center font-mono text-xs text-slate-500 space-y-3">
             <div className="h-6 w-6 animate-spin rounded-full border-2 border-slate-300 border-t-blue-600 mx-auto" />
@@ -445,38 +413,12 @@ export default function TrafficPage() {
         )}
 
         {/* Pagination Footer */}
-        <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between font-mono text-xs text-slate-600">
-          <div>
-            Showing <strong className="text-slate-900">{messages.length}</strong> of{" "}
-            <strong className="text-slate-900">{totalCount}</strong> messages
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Button
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page <= 1 || loadingMessages}
-              variant="outline"
-              size="icon"
-              className="h-7 w-7"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-            </Button>
-
-            <span className="text-slate-700">
-              Page <strong className="text-slate-900">{page}</strong> of {totalPages}
-            </span>
-
-            <Button
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={page >= totalPages || loadingMessages}
-              variant="outline"
-              size="icon"
-              className="h-7 w-7"
-            >
-              <ChevronRight className="w-3.5 h-3.5" />
-            </Button>
-          </div>
-        </div>
+        <DataTablePagination
+          pagination={pagination}
+          onPageChange={table.setPage}
+          onLimitChange={table.setLimit}
+          loading={loadingMessages}
+        />
       </Card>
 
       {/* Message Detail Inspection Drawer */}
@@ -485,5 +427,13 @@ export default function TrafficPage() {
         onClose={() => setSelectedMessage(null)}
       />
     </div>
+  );
+}
+
+export default function TrafficPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading traffic...</div>}>
+      <TrafficContent />
+    </Suspense>
   );
 }

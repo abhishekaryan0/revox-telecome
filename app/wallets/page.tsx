@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
 import Link from "next/link";
 import {
   Wallet,
@@ -8,7 +8,6 @@ import {
   Minus,
   Sliders,
   History,
-  Search,
   DollarSign,
   CheckCircle2,
   AlertTriangle,
@@ -32,16 +31,31 @@ import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useServerTable, type ServerPaginationMeta } from "@/hooks/use-server-table";
+import { DataTableToolbar } from "@/components/data-table/DataTableToolbar";
+import { DataTablePagination } from "@/components/data-table/DataTablePagination";
+import { DataTableSortableHead } from "@/components/data-table/DataTableSortableHead";
 
-export default function WalletsPage() {
+function WalletsContent() {
   const [wallets, setWallets] = useState<CustomerWalletRecord[]>([]);
+  const [pagination, setPagination] = useState<ServerPaginationMeta>({
+    page: 1,
+    limit: 25,
+    total: 0,
+    totalPages: 1,
+  });
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [searchTerm, setSearchTerm] = useState("");
   const [stats, setStats] = useState({
     totalBalance: 0,
     totalCreditLimit: 0,
     totalWallets: 0,
+  });
+
+  const table = useServerTable({
+    defaultLimit: 25,
+    defaultSortBy: "updatedAt",
+    defaultFilters: { status: "ALL" },
   });
 
   // Modal State
@@ -55,22 +69,35 @@ export default function WalletsPage() {
   const fetchWallets = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await customersApi.listAllWallets();
+      const res = await customersApi.listAllWallets({
+        page: table.queryParams.page,
+        limit: table.queryParams.limit,
+        search: table.queryParams.search || undefined,
+        status: table.queryParams.filters.status,
+        sortBy: table.queryParams.sortBy,
+        sortOrder: table.queryParams.sortOrder,
+        signal: table.getAbortSignal(),
+      });
       if (res.data) {
         setWallets(res.data.items || []);
+        if (res.data.pagination) {
+          setPagination(res.data.pagination);
+        }
         if (res.data.stats) {
           setStats(res.data.stats);
         }
       }
-    } catch (err) {
-      const msg = err instanceof ApiClientError ? err.message : "Failed to load customer wallets";
-      console.error(err);
-      toast.error(msg);
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
+        const msg = err instanceof ApiClientError ? err.message : "Failed to load customer wallets";
+        console.error(err);
+        toast.error(msg);
+      }
     } finally {
       setLoading(false);
       setIsRefreshing(false);
     }
-  }, []);
+  }, [table.queryParams, table.getAbortSignal]);
 
   useEffect(() => {
     fetchWallets();
@@ -129,12 +156,7 @@ export default function WalletsPage() {
     }
   };
 
-  const filteredWallets = wallets.filter(
-    (w) =>
-      w.customerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      w.customerCode.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (w.companyName && w.companyName.toLowerCase().includes(searchTerm.toLowerCase()))
-  );
+  const filteredWallets = wallets;
 
   return (
     <div className="space-y-5">
@@ -204,21 +226,27 @@ export default function WalletsPage() {
 
       {/* Wallets Table */}
       <Card className="overflow-hidden">
-        <div className="p-3 border-b border-slate-200 flex items-center justify-between bg-slate-50/50">
-          <div className="relative w-80 font-mono">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
-            <Input
-              type="text"
-              placeholder="Search customer wallet or code..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-8 pr-3 font-mono text-xs bg-white"
-            />
-          </div>
-          <span className="text-xs font-mono text-slate-400">
-            {filteredWallets.length} Accounts
-          </span>
-        </div>
+        <DataTableToolbar
+          searchValue={table.searchInput}
+          onSearchChange={table.setSearchInput}
+          searchPlaceholder="Search customer wallet, code, currency..."
+          filters={[
+            {
+              key: "status",
+              label: "Status",
+              value: table.filters.status,
+              options: [
+                { label: "All Statuses", value: "ALL" },
+                { label: "Active", value: "ACTIVE" },
+                { label: "Suspended", value: "SUSPENDED" },
+                { label: "Inactive", value: "INACTIVE" },
+              ],
+              onChange: (v) => table.setFilter("status", v),
+            },
+          ]}
+          hasActiveFilters={table.hasActiveFilters}
+          onResetFilters={table.resetFilters}
+        />
 
         {loading ? (
           <div className="p-12 text-center text-slate-500 font-sans">
@@ -240,7 +268,14 @@ export default function WalletsPage() {
                 <TableRow>
                   <TableHead className="py-2.5 px-3 font-sans">Customer Gateway</TableHead>
                   <TableHead className="py-2.5 px-3">Available Balance</TableHead>
-                  <TableHead className="py-2.5 px-3">Prepaid Reserve</TableHead>
+                  <DataTableSortableHead
+                    label="Prepaid Reserve"
+                    field="balance"
+                    sortBy={table.sortBy}
+                    sortOrder={table.sortOrder}
+                    onSort={table.toggleSort}
+                    className="py-2.5 px-3"
+                  />
                   <TableHead className="py-2.5 px-3">Credit Limit</TableHead>
                   <TableHead className="py-2.5 px-3">Currency</TableHead>
                   <TableHead className="py-2.5 px-3">Last Ledger Action</TableHead>
@@ -351,6 +386,12 @@ export default function WalletsPage() {
             </Table>
           </div>
         )}
+        <DataTablePagination
+          pagination={pagination}
+          onPageChange={table.setPage}
+          onLimitChange={table.setLimit}
+          loading={loading}
+        />
       </Card>
 
       {/* Financial Action Modal */}
@@ -425,5 +466,13 @@ export default function WalletsPage() {
         </Modal>
       )}
     </div>
+  );
+}
+
+export default function WalletsPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading wallets...</div>}>
+      <WalletsContent />
+    </Suspense>
   );
 }

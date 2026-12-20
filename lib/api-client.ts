@@ -355,6 +355,8 @@ export interface SupplierRecord {
   currentTps: number;
   latencyMs: number;
   dailyTraffic: number;
+  dailyMessageLimitMin?: number | null;
+  dailyMessageLimit?: number | null;
   deliverySuccessRate: number;
   defaultSenderId?: string | null;
   notes?: string | null;
@@ -408,6 +410,8 @@ export interface CreateSupplierPayload {
   currency?: string;
   balance?: number;
   tpsLimit?: number;
+  dailyMessageLimitMin?: number | null;
+  dailyMessageLimit?: number | null;
   timeoutMs?: number;
   retryCount?: number;
   dlrSupported?: boolean;
@@ -450,6 +454,11 @@ export const suppliersApi = {
     protocol?: string;
     status?: string;
     country?: string;
+    sortBy?: string;
+    sortOrder?: "asc" | "desc";
+    startDate?: string;
+    endDate?: string;
+    signal?: AbortSignal;
   } = {}): Promise<ApiResponse<ListSuppliersResponse>> {
     const params = new URLSearchParams();
     if (options.page) params.set("page", String(options.page));
@@ -458,10 +467,15 @@ export const suppliersApi = {
     if (options.protocol && options.protocol !== "ALL") params.set("protocol", options.protocol);
     if (options.status && options.status !== "ALL") params.set("status", options.status);
     if (options.country) params.set("country", options.country);
+    if (options.sortBy) params.set("sortBy", options.sortBy);
+    if (options.sortOrder) params.set("sortOrder", options.sortOrder);
+    if (options.startDate) params.set("startDate", options.startDate);
+    if (options.endDate) params.set("endDate", options.endDate);
 
     const qs = params.toString() ? `?${params.toString()}` : "";
     return apiClient<ListSuppliersResponse>(`/suppliers${qs}`, {
       method: "GET",
+      signal: options.signal,
     });
   },
 
@@ -649,6 +663,11 @@ export const customersApi = {
     status?: string;
     connectionType?: string;
     country?: string;
+    sortBy?: string;
+    sortOrder?: "asc" | "desc";
+    startDate?: string;
+    endDate?: string;
+    signal?: AbortSignal;
   } = {}): Promise<ApiResponse<ListCustomersResponse>> {
     const params = new URLSearchParams();
     if (options.page) params.set("page", String(options.page));
@@ -658,10 +677,15 @@ export const customersApi = {
     if (options.connectionType && options.connectionType !== "ALL")
       params.set("connectionType", options.connectionType);
     if (options.country) params.set("country", options.country);
+    if (options.sortBy) params.set("sortBy", options.sortBy);
+    if (options.sortOrder) params.set("sortOrder", options.sortOrder);
+    if (options.startDate) params.set("startDate", options.startDate);
+    if (options.endDate) params.set("endDate", options.endDate);
 
     const qs = params.toString() ? `?${params.toString()}` : "";
     return apiClient<ListCustomersResponse>(`/customers${qs}`, {
       method: "GET",
+      signal: options.signal,
     });
   },
 
@@ -875,24 +899,60 @@ export const customersApi = {
    * GET /api/v1/customers/all-wallets
    * Lists all customer wallets with live balances and credit limits
    */
-  async listAllWallets(): Promise<ApiResponse<ListAllWalletsResponse>> {
-    return apiClient<ListAllWalletsResponse>("/customers/all-wallets", {
+  async listAllWallets(query: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    status?: string;
+    currency?: string;
+    sortBy?: string;
+    sortOrder?: "asc" | "desc";
+    signal?: AbortSignal;
+  } = {}): Promise<ApiResponse<ListAllWalletsResponse>> {
+    const params = new URLSearchParams();
+    if (query.page) params.set("page", String(query.page));
+    if (query.limit) params.set("limit", String(query.limit));
+    if (query.search) params.set("search", query.search);
+    if (query.status && query.status !== "ALL") params.set("status", query.status);
+    if (query.currency && query.currency !== "ALL") params.set("currency", query.currency);
+    if (query.sortBy) params.set("sortBy", query.sortBy);
+    if (query.sortOrder) params.set("sortOrder", query.sortOrder);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return apiClient<ListAllWalletsResponse>(`/customers/all-wallets${qs}`, {
       method: "GET",
+      signal: query.signal,
     });
   },
 
   /**
    * GET /api/v1/customers/all-transactions
    */
-  async listAllTransactions(query: { page?: number; limit?: number; type?: string; search?: string } = {}): Promise<ApiResponse<ListAllTransactionsResponse>> {
+  async listAllTransactions(query: {
+    page?: number;
+    limit?: number;
+    type?: string;
+    search?: string;
+    customerId?: string;
+    sortBy?: string;
+    sortOrder?: "asc" | "desc";
+    startDate?: string;
+    endDate?: string;
+    signal?: AbortSignal;
+  } = {}): Promise<ApiResponse<ListAllTransactionsResponse>> {
     const params = new URLSearchParams();
     if (query.page) params.set("page", String(query.page));
     if (query.limit) params.set("limit", String(query.limit));
     if (query.type) params.set("type", query.type);
     if (query.search) params.set("search", query.search);
+    if (query.customerId) params.set("customerId", query.customerId);
+    if (query.sortBy) params.set("sortBy", query.sortBy);
+    if (query.sortOrder) params.set("sortOrder", query.sortOrder);
+    if (query.startDate) params.set("startDate", query.startDate);
+    if (query.endDate) params.set("endDate", query.endDate);
     const qs = params.toString() ? `?${params.toString()}` : "";
     return apiClient<ListAllTransactionsResponse>(`/customers/all-transactions${qs}`, {
       method: "GET",
+      signal: query.signal,
     });
   },
 
@@ -917,6 +977,11 @@ export const customersApi = {
       search?: string;
       customerId?: string;
       supplierId?: string;
+      sortBy?: string;
+      sortOrder?: "asc" | "desc";
+      startDate?: string;
+      endDate?: string;
+      signal?: AbortSignal;
     } = {}
   ): Promise<ApiResponse<ListGatewayMessagesResponse>> {
     const params = new URLSearchParams();
@@ -927,9 +992,14 @@ export const customersApi = {
     if (query.search) params.set("search", query.search);
     if (query.customerId) params.set("customerId", query.customerId);
     if (query.supplierId) params.set("supplierId", query.supplierId);
+    if (query.sortBy) params.set("sortBy", query.sortBy);
+    if (query.sortOrder) params.set("sortOrder", query.sortOrder);
+    if (query.startDate) params.set("startDate", query.startDate);
+    if (query.endDate) params.set("endDate", query.endDate);
     const qs = params.toString() ? `?${params.toString()}` : "";
     return apiClient<ListGatewayMessagesResponse>(`/customers/all-messages${qs}`, {
       method: "GET",
+      signal: query.signal,
     });
   },
 
@@ -1139,6 +1209,15 @@ export interface CustomerWalletRecord {
 
 export interface ListAllWalletsResponse {
   items: CustomerWalletRecord[];
+  pagination?: {
+    page: number;
+    limit: number;
+    total: number;
+    totalRecords?: number;
+    totalPages: number;
+    hasNextPage?: boolean;
+    hasPreviousPage?: boolean;
+  };
   stats: {
     totalBalance: number;
     totalCreditLimit: number;
@@ -1324,6 +1403,11 @@ export const smppAccountsApi = {
       search?: string;
       status?: string;
       customerId?: string;
+      sortBy?: string;
+      sortOrder?: "asc" | "desc";
+      startDate?: string;
+      endDate?: string;
+      signal?: AbortSignal;
     } = {}
   ): Promise<ApiResponse<ListSmppAccountsResponse>> {
     const params = new URLSearchParams();
@@ -1332,9 +1416,14 @@ export const smppAccountsApi = {
     if (query.search) params.set("search", query.search);
     if (query.status && query.status !== "ALL") params.set("status", query.status);
     if (query.customerId) params.set("customerId", query.customerId);
+    if (query.sortBy) params.set("sortBy", query.sortBy);
+    if (query.sortOrder) params.set("sortOrder", query.sortOrder);
+    if (query.startDate) params.set("startDate", query.startDate);
+    if (query.endDate) params.set("endDate", query.endDate);
     const qs = params.toString() ? `?${params.toString()}` : "";
     return apiClient<ListSmppAccountsResponse>(`/smpp-accounts${qs}`, {
       method: "GET",
+      signal: query.signal,
     });
   },
 
@@ -1789,6 +1878,9 @@ export const invoicesApi = {
     customerId?: string;
     startDate?: string;
     endDate?: string;
+    sortBy?: string;
+    sortOrder?: "asc" | "desc";
+    signal?: AbortSignal;
   } = {}): Promise<ApiResponse<ListInvoicesResponse>> {
     const q = new URLSearchParams();
     if (params.page) q.set("page", String(params.page));
@@ -1798,9 +1890,12 @@ export const invoicesApi = {
     if (params.customerId) q.set("customerId", params.customerId);
     if (params.startDate) q.set("startDate", params.startDate);
     if (params.endDate) q.set("endDate", params.endDate);
+    if (params.sortBy) q.set("sortBy", params.sortBy);
+    if (params.sortOrder) q.set("sortOrder", params.sortOrder);
 
     return apiClient<ListInvoicesResponse>(`/invoices?${q.toString()}`, {
       method: "GET",
+      signal: params.signal,
     });
   },
 
@@ -2371,6 +2466,8 @@ export interface DashboardSupplierItem {
   latencyMs: number;
   currentTps: number;
   dailyTraffic: number;
+  dailyMessageLimitMin?: number | null;
+  dailyMessageLimit?: number | null;
   deliverySuccessRate: number;
   balance: number;
   costPerSms: number;
@@ -2528,33 +2625,116 @@ export interface FraudAlertRecord {
   status: "Flagged" | "Resolved" | "Blocked";
 }
 
+export interface MonitoringQueryParams {
+  page?: number;
+  limit?: number;
+  search?: string;
+  status?: string;
+  category?: string;
+  severity?: string;
+  sortBy?: string;
+  sortOrder?: "asc" | "desc";
+  startDate?: string;
+  endDate?: string;
+  signal?: AbortSignal;
+}
+
+export interface MonitoringPaginatedResult<T> {
+  items: T[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalRecords?: number;
+    totalPages: number;
+    hasNextPage?: boolean;
+    hasPreviousPage?: boolean;
+  };
+}
+
+function buildMonitoringParams(params: MonitoringQueryParams): string {
+  const q = new URLSearchParams();
+  if (params.page) q.set("page", String(params.page));
+  if (params.limit) q.set("limit", String(params.limit));
+  if (params.search) q.set("search", params.search);
+  if (params.status && params.status !== "ALL") q.set("status", params.status);
+  if (params.category && params.category !== "ALL") q.set("category", params.category);
+  if (params.severity && params.severity !== "ALL") q.set("severity", params.severity);
+  if (params.sortBy) q.set("sortBy", params.sortBy);
+  if (params.sortOrder) q.set("sortOrder", params.sortOrder);
+  if (params.startDate) q.set("startDate", params.startDate);
+  if (params.endDate) q.set("endDate", params.endDate);
+  const qs = q.toString();
+  return qs ? `?${qs}` : "";
+}
+
 export const monitoringApi = {
-  async getApiLogs(limit = 100, search?: string): Promise<ApiResponse<ApiLogRecord[]>> {
-    const params = new URLSearchParams({ limit: String(limit) });
-    if (search) params.append("search", search);
-    return apiClient<ApiLogRecord[]>(`/monitoring/api-logs?${params.toString()}`, { method: "GET" });
+  async getApiLogs(
+    paramsOrLimit: MonitoringQueryParams | number = {},
+    legacySearch?: string
+  ): Promise<ApiResponse<MonitoringPaginatedResult<ApiLogRecord>>> {
+    const opts: MonitoringQueryParams =
+      typeof paramsOrLimit === "number"
+        ? { limit: paramsOrLimit, search: legacySearch }
+        : paramsOrLimit;
+    return apiClient<MonitoringPaginatedResult<ApiLogRecord>>(
+      `/monitoring/api-logs${buildMonitoringParams(opts)}`,
+      { method: "GET", signal: opts.signal }
+    );
   },
-  async getSmppLogs(limit = 100, search?: string): Promise<ApiResponse<SmppPduLogRecord[]>> {
-    const params = new URLSearchParams({ limit: String(limit) });
-    if (search) params.append("search", search);
-    return apiClient<SmppPduLogRecord[]>(`/monitoring/smpp-logs?${params.toString()}`, { method: "GET" });
+  async getSmppLogs(
+    paramsOrLimit: MonitoringQueryParams | number = {},
+    legacySearch?: string
+  ): Promise<ApiResponse<MonitoringPaginatedResult<SmppPduLogRecord>>> {
+    const opts: MonitoringQueryParams =
+      typeof paramsOrLimit === "number"
+        ? { limit: paramsOrLimit, search: legacySearch }
+        : paramsOrLimit;
+    return apiClient<MonitoringPaginatedResult<SmppPduLogRecord>>(
+      `/monitoring/smpp-logs${buildMonitoringParams(opts)}`,
+      { method: "GET", signal: opts.signal }
+    );
   },
-  async getSupplierRequestLogs(limit = 100, search?: string): Promise<ApiResponse<SupplierRequestLogRecord[]>> {
-    const params = new URLSearchParams({ limit: String(limit) });
-    if (search) params.append("search", search);
-    return apiClient<SupplierRequestLogRecord[]>(`/monitoring/supplier-request-logs?${params.toString()}`, { method: "GET" });
+  async getSupplierRequestLogs(
+    paramsOrLimit: MonitoringQueryParams | number = {},
+    legacySearch?: string
+  ): Promise<ApiResponse<MonitoringPaginatedResult<SupplierRequestLogRecord>>> {
+    const opts: MonitoringQueryParams =
+      typeof paramsOrLimit === "number"
+        ? { limit: paramsOrLimit, search: legacySearch }
+        : paramsOrLimit;
+    return apiClient<MonitoringPaginatedResult<SupplierRequestLogRecord>>(
+      `/monitoring/supplier-request-logs${buildMonitoringParams(opts)}`,
+      { method: "GET", signal: opts.signal }
+    );
   },
-  async getSystemEvents(limit = 100, category?: string, severity?: string, search?: string): Promise<ApiResponse<SystemEventRecord[]>> {
-    const params = new URLSearchParams({ limit: String(limit) });
-    if (category) params.append("category", category);
-    if (severity) params.append("severity", severity);
-    if (search) params.append("search", search);
-    return apiClient<SystemEventRecord[]>(`/monitoring/system-events?${params.toString()}`, { method: "GET" });
+  async getSystemEvents(
+    paramsOrLimit: MonitoringQueryParams | number = {},
+    legacyCategory?: string,
+    legacySeverity?: string,
+    legacySearch?: string
+  ): Promise<ApiResponse<MonitoringPaginatedResult<SystemEventRecord>>> {
+    const opts: MonitoringQueryParams =
+      typeof paramsOrLimit === "number"
+        ? { limit: paramsOrLimit, category: legacyCategory, severity: legacySeverity, search: legacySearch }
+        : paramsOrLimit;
+    return apiClient<MonitoringPaginatedResult<SystemEventRecord>>(
+      `/monitoring/system-events${buildMonitoringParams(opts)}`,
+      { method: "GET", signal: opts.signal }
+    );
   },
-  async getAuditLogs(limit = 100, search?: string): Promise<ApiResponse<AuditLogRecord[]>> {
-    const params = new URLSearchParams({ limit: String(limit) });
-    if (search) params.append("search", search);
-    return apiClient<AuditLogRecord[]>(`/monitoring/audit-logs?${params.toString()}`, { method: "GET" });
+  async getAuditLogs(
+    paramsOrLimit: MonitoringQueryParams | number = {},
+    legacySearch?: string
+  ): Promise<ApiResponse<MonitoringPaginatedResult<AuditLogRecord>>> {
+    const opts: MonitoringQueryParams =
+      typeof paramsOrLimit === "number"
+        ? { limit: paramsOrLimit, search: legacySearch }
+        : paramsOrLimit;
+    return apiClient<MonitoringPaginatedResult<AuditLogRecord>>(
+      `/monitoring/audit-logs${buildMonitoringParams(opts)}`,
+      { method: "GET", signal: opts.signal }
+    );
   },
   async getFraudAlerts(): Promise<ApiResponse<FraudAlertRecord[]>> {
     return apiClient<FraudAlertRecord[]>("/monitoring/fraud-alerts", { method: "GET" });

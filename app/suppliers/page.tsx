@@ -1,10 +1,9 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
 import Link from "next/link";
 import {
   Globe,
-  Search,
   Plus,
   Server,
   Zap,
@@ -33,9 +32,119 @@ import { Card } from "@/components/ui/card";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { suppliersApi, type SupplierRecord, type SupplierStats, ApiClientError } from "@/lib/api-client";
+import { useServerTable, type ServerPaginationMeta } from "@/hooks/use-server-table";
+import { DataTableToolbar } from "@/components/data-table/DataTableToolbar";
+import { DataTablePagination } from "@/components/data-table/DataTablePagination";
+import { DataTableSortableHead } from "@/components/data-table/DataTableSortableHead";
 
-export default function SuppliersPage() {
+const DAILY_LIMIT_PRESETS: Array<{ label: string; min: number; max: number }> = [
+  { label: "Unlimited", min: 0, max: 0 },
+  { label: "50 – 100", min: 50, max: 100 },
+  { label: "100 – 130", min: 100, max: 130 },
+  { label: "100 – 250", min: 100, max: 250 },
+  { label: "250 – 500", min: 250, max: 500 },
+  { label: "500 – 1,000", min: 500, max: 1000 },
+];
+
+function DailyLimitRangeCard({
+  minVal,
+  maxVal,
+  onChange,
+}: {
+  minVal: number;
+  maxVal: number;
+  onChange: (minVal: number, maxVal: number) => void;
+}) {
+  const safeMin = Math.max(0, Number(minVal) || 0);
+  const safeMax = Math.max(0, Number(maxVal) || 0);
+
+  const badgeText =
+    safeMax <= 0
+      ? "Unlimited"
+      : safeMin > 0 && safeMin < safeMax
+      ? `${formatNumber(safeMin)} – ${formatNumber(safeMax)} / day`
+      : `${formatNumber(safeMax)} / day`;
+
+  return (
+    <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 space-y-2.5 font-mono">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <span className="text-xs font-bold text-slate-800 font-sans block">
+            Daily SMS Limit Range
+          </span>
+          <span className="text-[10px] text-slate-500 font-sans">
+            Set 0 for unlimited, or a daily cap / range (deterministically varied per day).
+          </span>
+        </div>
+        <span
+          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+            safeMax <= 0
+              ? "bg-slate-200 text-slate-700"
+              : "bg-indigo-100 text-indigo-800 border border-indigo-200"
+          }`}
+        >
+          {badgeText}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="block text-[11px] text-slate-600 font-semibold mb-1">
+            Min SMS / day
+          </label>
+          <Input
+            type="number"
+            min={0}
+            value={safeMin}
+            onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0), safeMax)}
+            className="w-full h-8 text-xs bg-white"
+          />
+        </div>
+        <div>
+          <label className="block text-[11px] text-slate-600 font-semibold mb-1">
+            Max SMS / day
+          </label>
+          <Input
+            type="number"
+            min={0}
+            value={safeMax}
+            onChange={(e) => onChange(safeMin, Math.max(0, Number(e.target.value) || 0))}
+            className="w-full h-8 text-xs bg-white"
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-1.5 pt-0.5">
+        {DAILY_LIMIT_PRESETS.map((preset) => {
+          const active = safeMin === preset.min && safeMax === preset.max;
+          return (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => onChange(preset.min, preset.max)}
+              className={`px-2 py-1 rounded text-[10px] border transition-colors ${
+                active
+                  ? "bg-slate-900 text-white border-slate-900 font-bold"
+                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
+              }`}
+            >
+              {preset.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function SuppliersContent() {
   const [suppliers, setSuppliers] = useState<SupplierRecord[]>([]);
+  const [pagination, setPagination] = useState<ServerPaginationMeta>({
+    page: 1,
+    limit: 25,
+    total: 0,
+    totalPages: 1,
+  });
   const [stats, setStats] = useState<SupplierStats>({
     totalSuppliers: 0,
     activeSuppliers: 0,
@@ -44,8 +153,12 @@ export default function SuppliersPage() {
   });
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [protocolFilter, setProtocolFilter] = useState("ALL");
+
+  const table = useServerTable({
+    defaultLimit: 25,
+    defaultSortBy: "createdAt",
+    defaultFilters: { protocol: "ALL", status: "ALL" },
+  });
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingSupplier, setEditingSupplier] = useState<SupplierRecord | null>(null);
@@ -69,6 +182,8 @@ export default function SuppliersPage() {
     currency: "USD",
     balance: 10000,
     tpsLimit: 200,
+    dailyMessageLimitMin: 0,
+    dailyMessageLimit: 0,
     timeoutMs: 3500,
     retryCount: 3,
     status: "ACTIVE" as "ACTIVE" | "INACTIVE" | "SUSPENDED" | "MAINTENANCE",
@@ -91,6 +206,8 @@ export default function SuppliersPage() {
     currency: "USD",
     balance: 0,
     tpsLimit: 100,
+    dailyMessageLimitMin: 0,
+    dailyMessageLimit: 0,
     timeoutMs: 3500,
     retryCount: 3,
     status: "ACTIVE" as "ACTIVE" | "INACTIVE" | "SUSPENDED" | "MAINTENANCE",
@@ -99,24 +216,37 @@ export default function SuppliersPage() {
   const fetchSuppliers = useCallback(async () => {
     try {
       const res = await suppliersApi.list({
-        search: searchTerm.trim() || undefined,
-        protocol: protocolFilter !== "ALL" ? protocolFilter : undefined,
+        page: table.queryParams.page,
+        limit: table.queryParams.limit,
+        search: table.queryParams.search || undefined,
+        protocol: table.queryParams.filters.protocol !== "ALL" ? table.queryParams.filters.protocol : undefined,
+        status: table.queryParams.filters.status !== "ALL" ? table.queryParams.filters.status : undefined,
+        sortBy: table.queryParams.sortBy,
+        sortOrder: table.queryParams.sortOrder,
+        startDate: table.queryParams.startDate || undefined,
+        endDate: table.queryParams.endDate || undefined,
+        signal: table.getAbortSignal(),
       });
 
       if (res.success && res.data) {
         setSuppliers(res.data.items);
+        if (res.data.pagination) {
+          setPagination(res.data.pagination);
+        }
         if (res.data.stats) {
           setStats(res.data.stats);
         }
       }
-    } catch (err) {
-      const message = err instanceof ApiClientError ? err.message : "Failed to load suppliers from backend";
-      toast.error(message);
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
+        const message = err instanceof ApiClientError ? err.message : "Failed to load suppliers from backend";
+        toast.error(message);
+      }
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [searchTerm, protocolFilter]);
+  }, [table.queryParams, table.getAbortSignal]);
 
   useEffect(() => {
     fetchSuppliers();
@@ -152,6 +282,10 @@ export default function SuppliersPage() {
         currency: formData.currency,
         balance: Number(formData.balance) || 0,
         tpsLimit: Number(formData.tpsLimit) || 100,
+        dailyMessageLimitMin:
+          Number(formData.dailyMessageLimitMin) > 0 ? Number(formData.dailyMessageLimitMin) : null,
+        dailyMessageLimit:
+          Number(formData.dailyMessageLimit) > 0 ? Number(formData.dailyMessageLimit) : null,
         timeoutMs: Number(formData.timeoutMs) || 3500,
         retryCount: Number(formData.retryCount) || 3,
         status: formData.status,
@@ -178,6 +312,8 @@ export default function SuppliersPage() {
           currency: "USD",
           balance: 10000,
           tpsLimit: 200,
+          dailyMessageLimitMin: 0,
+          dailyMessageLimit: 0,
           timeoutMs: 3500,
           retryCount: 3,
           status: "ACTIVE",
@@ -209,6 +345,8 @@ export default function SuppliersPage() {
       currency: sup.defaultCurrency || "USD",
       balance: sup.balance,
       tpsLimit: sup.tpsLimit,
+      dailyMessageLimitMin: sup.dailyMessageLimitMin ?? 0,
+      dailyMessageLimit: sup.dailyMessageLimit ?? 0,
       timeoutMs: sup.timeoutMs,
       retryCount: sup.retryCount,
       status: sup.status,
@@ -235,6 +373,14 @@ export default function SuppliersPage() {
         currency: editFormData.currency,
         balance: Number(editFormData.balance) || undefined,
         tpsLimit: Number(editFormData.tpsLimit) || undefined,
+        dailyMessageLimitMin:
+          Number(editFormData.dailyMessageLimitMin) > 0
+            ? Number(editFormData.dailyMessageLimitMin)
+            : null,
+        dailyMessageLimit:
+          Number(editFormData.dailyMessageLimit) > 0
+            ? Number(editFormData.dailyMessageLimit)
+            : null,
         timeoutMs: Number(editFormData.timeoutMs) || undefined,
         retryCount: Number(editFormData.retryCount) || undefined,
         status: editFormData.status,
@@ -372,41 +518,57 @@ export default function SuppliersPage() {
         />
       </div>
 
-      {/* Filter and Search */}
-      <Card className="p-3 flex flex-col md:flex-row items-center justify-between gap-3 text-xs">
-        <div className="relative w-full md:w-80 font-mono">
-          <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
-          <Input
-            type="text"
-            placeholder="Search supplier, country, ID, code..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-8 pr-3 h-8"
-          />
-        </div>
-
-        <div className="flex items-center gap-2 font-mono">
-          <span className="text-slate-500 text-[11px]">Protocol:</span>
-          <Select value={protocolFilter} onValueChange={(v) => setProtocolFilter(v)}>
-            <SelectTrigger className="h-8 w-auto min-w-[130px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">All Protocols</SelectItem>
-              <SelectItem value="HTTP">HTTP API Providers</SelectItem>
-              <SelectItem value="SMPP">SMPP Server Links</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-      </Card>
-
       {/* Suppliers Table */}
       <Card className="overflow-hidden">
+        <DataTableToolbar
+          searchValue={table.searchInput}
+          onSearchChange={table.setSearchInput}
+          searchPlaceholder="Search supplier, country, code..."
+          filters={[
+            {
+              key: "protocol",
+              label: "Protocol",
+              value: table.filters.protocol,
+              options: [
+                { label: "All Protocols", value: "ALL" },
+                { label: "HTTP API Providers", value: "HTTP" },
+                { label: "SMPP Server Links", value: "SMPP" },
+              ],
+              onChange: (v) => table.setFilter("protocol", v),
+            },
+            {
+              key: "status",
+              label: "Status",
+              value: table.filters.status,
+              options: [
+                { label: "All Statuses", value: "ALL" },
+                { label: "Active", value: "ACTIVE" },
+                { label: "Inactive", value: "INACTIVE" },
+                { label: "Suspended", value: "SUSPENDED" },
+                { label: "Maintenance", value: "MAINTENANCE" },
+              ],
+              onChange: (v) => table.setFilter("status", v),
+            },
+          ]}
+          startDate={table.startDate}
+          endDate={table.endDate}
+          onStartDateChange={table.setStartDate}
+          onEndDateChange={table.setEndDate}
+          hasActiveFilters={table.hasActiveFilters}
+          onResetFilters={table.resetFilters}
+        />
         <div className="overflow-x-auto">
           <Table className="w-full text-xs text-left font-mono text-[11px]">
             <TableHeader className="bg-slate-100 text-slate-600 uppercase border-b border-slate-200">
               <TableRow>
-                <TableHead className="py-2.5 px-3 font-sans">Supplier Name & ID</TableHead>
+                <DataTableSortableHead
+                  label="Supplier Name & ID"
+                  field="name"
+                  sortBy={table.sortBy}
+                  sortOrder={table.sortOrder}
+                  onSort={table.toggleSort}
+                  className="py-2.5 px-3 font-sans"
+                />
                 <TableHead className="py-2.5 px-3">Country</TableHead>
                 <TableHead className="py-2.5 px-3">Protocol</TableHead>
                 <TableHead className="py-2.5 px-3">Endpoint</TableHead>
@@ -468,7 +630,20 @@ export default function SuppliersPage() {
                     </TableCell>
                     <TableCell className="py-2.5 px-3 text-slate-800 font-bold">{sup.latencyMs}ms</TableCell>
                     <TableCell className="py-2.5 px-3 text-slate-900 font-bold">{sup.currentTps} TPS</TableCell>
-                    <TableCell className="py-2.5 px-3 text-slate-700">{formatNumber(sup.dailyTraffic)}</TableCell>
+                    <TableCell className="py-2.5 px-3 text-slate-700">
+                      <div>{formatNumber(sup.dailyTraffic)}</div>
+                      {sup.dailyMessageLimit && sup.dailyMessageLimit > 0 ? (
+                        <div className="text-[10px] font-mono text-indigo-700">
+                          Cap:{" "}
+                          {sup.dailyMessageLimitMin &&
+                          sup.dailyMessageLimitMin > 0 &&
+                          sup.dailyMessageLimitMin < sup.dailyMessageLimit
+                            ? `${formatNumber(sup.dailyMessageLimitMin)}–${formatNumber(sup.dailyMessageLimit)}`
+                            : formatNumber(sup.dailyMessageLimit)}
+                          /day
+                        </div>
+                      ) : null}
+                    </TableCell>
                     <TableCell className="py-2.5 px-3 text-emerald-600 font-bold">
                       {sup.deliverySuccessRate.toFixed(1)}%
                     </TableCell>
@@ -516,6 +691,12 @@ export default function SuppliersPage() {
             </TableBody>
           </Table>
         </div>
+        <DataTablePagination
+          pagination={pagination}
+          onPageChange={table.setPage}
+          onLimitChange={table.setLimit}
+          loading={isLoading}
+        />
       </Card>
 
       {/* Add Supplier Modal */}
@@ -578,7 +759,7 @@ export default function SuppliersPage() {
                   <SelectItem value="API_KEY">API Key Header</SelectItem>
                   <SelectItem value="QUERY_PARAM">Query Param (EJOIN)</SelectItem>
                   <SelectItem value="BEARER">Bearer JWT</SelectItem>
-                  <SelectItem value="Basic">Basic Auth</SelectItem>
+                  <SelectItem value="BASIC">Basic Auth</SelectItem>
                   <SelectItem value="SMPP_CREDENTIALS">SMPP Bind Auth</SelectItem>
                 </SelectContent>
               </Select>
@@ -660,6 +841,14 @@ export default function SuppliersPage() {
             </div>
           </div>
 
+          <DailyLimitRangeCard
+            minVal={formData.dailyMessageLimitMin}
+            maxVal={formData.dailyMessageLimit}
+            onChange={(minVal, maxVal) =>
+              setFormData({ ...formData, dailyMessageLimitMin: minVal, dailyMessageLimit: maxVal })
+            }
+          />
+
           <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
             <Button
               type="button"
@@ -705,11 +894,10 @@ export default function SuppliersPage() {
             </div>
             <div>
               <label className="block text-slate-600 font-semibold mb-1">Country / Region</label>
-              <Input
-                type="text"
+              <CountrySelect
+                includeInternational
                 value={editFormData.country}
-                onChange={(e) => setEditFormData({ ...editFormData, country: e.target.value })}
-                className="w-full"
+                onChange={(val) => setEditFormData({ ...editFormData, country: val })}
               />
             </div>
           </div>
@@ -830,6 +1018,18 @@ export default function SuppliersPage() {
             </div>
           </div>
 
+          <DailyLimitRangeCard
+            minVal={editFormData.dailyMessageLimitMin}
+            maxVal={editFormData.dailyMessageLimit}
+            onChange={(minVal, maxVal) =>
+              setEditFormData({
+                ...editFormData,
+                dailyMessageLimitMin: minVal,
+                dailyMessageLimit: maxVal,
+              })
+            }
+          />
+
           <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
             <Button
               type="button"
@@ -853,5 +1053,13 @@ export default function SuppliersPage() {
         </form>
       </Modal>
     </div>
+  );
+}
+
+export default function SuppliersPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading suppliers...</div>}>
+      <SuppliersContent />
+    </Suspense>
   );
 }

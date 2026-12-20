@@ -1,12 +1,11 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
 import Link from "next/link";
 import {
   Receipt,
   Download,
   FileText,
-  Search,
   Plus,
   RefreshCw,
   Loader2,
@@ -56,18 +55,30 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useServerTable, type ServerPaginationMeta } from "@/hooks/use-server-table";
+import { CountrySelect } from "@/components/reference/standardized-selects";
+import { DataTableToolbar } from "@/components/data-table/DataTableToolbar";
+import { DataTablePagination } from "@/components/data-table/DataTablePagination";
+import { DataTableSortableHead } from "@/components/data-table/DataTableSortableHead";
 
-export default function InvoicesPage() {
+function InvoicesContent() {
   const [invoices, setInvoices] = useState<CustomerInvoiceRecord[]>([]);
+  const [pagination, setPagination] = useState<ServerPaginationMeta>({
+    page: 1,
+    limit: 25,
+    total: 0,
+    totalPages: 1,
+  });
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
   const [summary, setSummary] = useState<InvoiceSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  // Filters
-  const [searchTerm, setSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] = useState("ALL");
-  const [customerFilter, setCustomerFilter] = useState("ALL");
+  const table = useServerTable({
+    defaultLimit: 25,
+    defaultSortBy: "issueDate",
+    defaultFilters: { status: "ALL", customerId: "ALL" },
+  });
 
   // Statement Detail / Print Modal
   const [selectedInvoice, setSelectedInvoice] = useState<CustomerInvoiceRecord | null>(null);
@@ -120,51 +131,80 @@ export default function InvoicesPage() {
     notes: "Wire remittance credited to Standard Chartered Singapore",
   });
 
-  // Fetch Invoices and Summary
+  // Fetch Summary and Customers once on mount
+  useEffect(() => {
+    Promise.all([invoicesApi.getSummary(), customersApi.list({ limit: 100 })])
+      .then(([sumRes, custRes]) => {
+        if (sumRes.success && sumRes.data) {
+          setSummary(sumRes.data);
+        }
+        if (custRes.data) {
+          const rawCustData = custRes.data as any;
+          const custList: CustomerRecord[] =
+            rawCustData.items ||
+            rawCustData.customers ||
+            (Array.isArray(rawCustData) ? rawCustData : []);
+          setCustomers(custList);
+          if (custList.length > 0) {
+            setManualForm((prev) => ({
+              ...prev,
+              customerId: prev.customerId || custList[0].id,
+            }));
+            setTrafficForm((prev) => ({
+              ...prev,
+              customerId: prev.customerId || custList[0].id,
+            }));
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Fetch Invoices
   const fetchData = useCallback(async () => {
     try {
-      const [invRes, sumRes, custRes] = await Promise.all([
-        invoicesApi.list({
-          status: statusFilter,
-          customerId: customerFilter === "ALL" ? undefined : customerFilter,
-          search: searchTerm.trim() || undefined,
-        }),
-        invoicesApi.getSummary(),
-        customersApi.list({ limit: 100 }),
-      ]);
+      setLoading(true);
+      const invRes = await invoicesApi.list({
+        page: table.queryParams.page,
+        limit: table.queryParams.limit,
+        status: table.queryParams.filters.status,
+        customerId:
+          table.queryParams.filters.customerId === "ALL"
+            ? undefined
+            : table.queryParams.filters.customerId,
+        search: table.queryParams.search || undefined,
+        startDate: table.queryParams.startDate || undefined,
+        endDate: table.queryParams.endDate || undefined,
+        sortBy: table.queryParams.sortBy,
+        sortOrder: table.queryParams.sortOrder,
+        signal: table.getAbortSignal(),
+      });
 
       if (invRes.success && invRes.data) {
         setInvoices(invRes.data.items || []);
-      }
-      if (sumRes.success && sumRes.data) {
-        setSummary(sumRes.data);
-      }
-      if (custRes.data) {
-        const rawCustData = custRes.data as any;
-        const custList: CustomerRecord[] =
-          rawCustData.items ||
-          rawCustData.customers ||
-          (Array.isArray(rawCustData) ? rawCustData : []);
-        setCustomers(custList);
-        if (custList.length > 0) {
-          setManualForm((prev) => ({
-            ...prev,
-            customerId: prev.customerId || custList[0].id,
-          }));
-          setTrafficForm((prev) => ({
-            ...prev,
-            customerId: prev.customerId || custList[0].id,
-          }));
+        if (invRes.data.pagination) {
+          const p = invRes.data.pagination as any;
+          setPagination({
+            page: p.page,
+            limit: p.limit,
+            total: p.total,
+            totalRecords: p.totalRecords ?? p.total,
+            totalPages: p.totalPages ?? p.pages ?? 1,
+            hasNextPage: p.hasNextPage,
+            hasPreviousPage: p.hasPreviousPage,
+          });
         }
       }
     } catch (err: any) {
-      console.error("Failed to fetch invoices:", err);
-      toast.error(err?.message || "Failed to load invoices from server");
+      if (err?.name !== "AbortError") {
+        console.error("Failed to fetch invoices:", err);
+        toast.error(err?.message || "Failed to load invoices from server");
+      }
     } finally {
       setLoading(false);
       setIsRefreshing(false);
     }
-  }, [statusFilter, customerFilter, searchTerm]);
+  }, [table.queryParams, table.getAbortSignal]);
 
   useEffect(() => {
     fetchData();
@@ -478,55 +518,47 @@ export default function InvoicesPage() {
       {/* Main Table Card */}
       <Card className="overflow-hidden">
         {/* Controls Toolbar */}
-        <div className="p-3 border-b border-slate-200 bg-slate-50/50 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-64 font-mono">
-              <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
-              <Input
-                type="text"
-                placeholder="Search Invoice #, customer, period..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-8 pr-3 font-mono text-xs h-8 bg-white"
-              />
-            </div>
-
-            {/* Status Filter */}
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-36 h-8 text-xs font-mono bg-white">
-                <SelectValue placeholder="All Status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">All Status</SelectItem>
-                <SelectItem value="ISSUED">Issued (Unpaid)</SelectItem>
-                <SelectItem value="PARTIALLY_PAID">Partially Paid</SelectItem>
-                <SelectItem value="PAID">Fully Paid</SelectItem>
-                <SelectItem value="OVERDUE">Overdue</SelectItem>
-                <SelectItem value="DRAFT">Draft</SelectItem>
-                <SelectItem value="VOID">Void</SelectItem>
-              </SelectContent>
-            </Select>
-
-            {/* Customer Filter */}
-            <Select value={customerFilter} onValueChange={setCustomerFilter}>
-              <SelectTrigger className="w-44 h-8 text-xs font-mono bg-white">
-                <SelectValue placeholder="All Customers" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">All Customers</SelectItem>
-                {customers.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {c.displayName} ({c.customerCode})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <span className="text-xs font-mono text-slate-500">
-            Showing {invoices.length} invoice(s)
-          </span>
-        </div>
+        <DataTableToolbar
+          searchValue={table.searchInput}
+          onSearchChange={table.setSearchInput}
+          searchPlaceholder="Search Invoice #, customer, period..."
+          filters={[
+            {
+              key: "status",
+              label: "Status",
+              value: table.filters.status,
+              options: [
+                { label: "All Status", value: "ALL" },
+                { label: "Issued (Unpaid)", value: "ISSUED" },
+                { label: "Partially Paid", value: "PARTIALLY_PAID" },
+                { label: "Fully Paid", value: "PAID" },
+                { label: "Overdue", value: "OVERDUE" },
+                { label: "Draft", value: "DRAFT" },
+                { label: "Void", value: "VOID" },
+              ],
+              onChange: (v) => table.setFilter("status", v),
+            },
+            {
+              key: "customerId",
+              label: "Customer",
+              value: table.filters.customerId,
+              options: [
+                { label: "All Customers", value: "ALL" },
+                ...customers.map((c) => ({
+                  label: `${c.displayName} (${c.customerCode})`,
+                  value: c.id,
+                })),
+              ],
+              onChange: (v) => table.setFilter("customerId", v),
+            },
+          ]}
+          startDate={table.startDate}
+          endDate={table.endDate}
+          onStartDateChange={table.setStartDate}
+          onEndDateChange={table.setEndDate}
+          hasActiveFilters={table.hasActiveFilters}
+          onResetFilters={table.resetFilters}
+        />
 
         {/* Table Content */}
         <div className="overflow-x-auto">
@@ -540,7 +572,7 @@ export default function InvoicesPage() {
               <Receipt className="w-8 h-8 text-slate-300 mx-auto" />
               <h3 className="text-sm font-semibold text-slate-700">No Invoices Found</h3>
               <p className="text-xs text-slate-500 max-w-md mx-auto">
-                {searchTerm || statusFilter !== "ALL" || customerFilter !== "ALL"
+                {table.hasActiveFilters
                   ? "No statements match the selected filter criteria."
                   : "No billing invoices currently exist in the database. Generate an invoice from CDR traffic records or create a manual statement."}
               </p>
@@ -572,9 +604,30 @@ export default function InvoicesPage() {
                   <TableHead className="py-2.5 px-3 font-sans">Customer</TableHead>
                   <TableHead className="py-2.5 px-3">Billing Cycle Period</TableHead>
                   <TableHead className="py-2.5 px-3 text-right">SMS Volume</TableHead>
-                  <TableHead className="py-2.5 px-3 text-right">Billed Amount</TableHead>
-                  <TableHead className="py-2.5 px-3">Due Date</TableHead>
-                  <TableHead className="py-2.5 px-3">Status</TableHead>
+                  <DataTableSortableHead
+                    label="Billed Amount"
+                    field="totalAmount"
+                    sortBy={table.sortBy}
+                    sortOrder={table.sortOrder}
+                    onSort={table.toggleSort}
+                    className="py-2.5 px-3 text-right"
+                  />
+                  <DataTableSortableHead
+                    label="Due Date"
+                    field="dueDate"
+                    sortBy={table.sortBy}
+                    sortOrder={table.sortOrder}
+                    onSort={table.toggleSort}
+                    className="py-2.5 px-3"
+                  />
+                  <DataTableSortableHead
+                    label="Status"
+                    field="status"
+                    sortBy={table.sortBy}
+                    sortOrder={table.sortOrder}
+                    onSort={table.toggleSort}
+                    className="py-2.5 px-3"
+                  />
                   <TableHead className="py-2.5 px-3 text-right font-sans">Action</TableHead>
                 </TableRow>
               </TableHeader>
@@ -692,6 +745,12 @@ export default function InvoicesPage() {
             </Table>
           )}
         </div>
+        <DataTablePagination
+          pagination={pagination}
+          onPageChange={table.setPage}
+          onLimitChange={table.setLimit}
+          loading={loading}
+        />
       </Card>
 
       {/* MODAL 1: Carrier Printable Invoice Statement Modal */}
@@ -1035,13 +1094,12 @@ export default function InvoicesPage() {
                     />
                   </div>
                   <div className="col-span-2">
-                    <input
-                      type="text"
-                      placeholder="Country (BD)"
+                    <CountrySelect
+                      valueKey="iso2"
                       value={item.countryCode}
-                      onChange={(e) => handleUpdateLineItem(idx, "countryCode", e.target.value)}
-                      className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono uppercase"
-                      required
+                      onChange={(val) => handleUpdateLineItem(idx, "countryCode", val)}
+                      placeholder="Country"
+                      className="h-7 text-xs"
                     />
                   </div>
                   <div className="col-span-2">
@@ -1316,5 +1374,13 @@ export default function InvoicesPage() {
         </Modal>
       )}
     </div>
+  );
+}
+
+export default function InvoicesPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading invoices...</div>}>
+      <InvoicesContent />
+    </Suspense>
   );
 }

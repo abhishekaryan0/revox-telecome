@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
 import Link from "next/link";
-import { History, Search, FileText, RefreshCw, Loader2 } from "lucide-react";
+import { History, RefreshCw, Loader2 } from "lucide-react";
 import {
   customersApi,
   type GatewayMessageRecord,
@@ -12,7 +12,6 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { formatDateTime } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Table,
   TableHeader,
@@ -22,26 +21,38 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { toast } from "sonner";
+import { useServerTable, type ServerPaginationMeta } from "@/hooks/use-server-table";
+import { DataTableToolbar } from "@/components/data-table/DataTableToolbar";
+import { DataTablePagination } from "@/components/data-table/DataTablePagination";
 
-export default function DlrLogsPage() {
+function DlrLogsContent() {
   const [dlrRecords, setDlrRecords] = useState<GatewayMessageRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [pagination, setPagination] = useState({
+  const [pagination, setPagination] = useState<ServerPaginationMeta>({
     page: 1,
-    limit: 50,
+    limit: 25,
     total: 0,
     totalPages: 1,
+  });
+
+  const table = useServerTable({
+    defaultLimit: 25,
+    defaultSortBy: "createdAt",
   });
 
   const fetchLogs = useCallback(async () => {
     try {
       setLoading(true);
       const res = await customersApi.listAllMessages({
-        page: pagination.page,
-        limit: pagination.limit,
-        search: searchTerm.trim() || undefined,
+        page: table.queryParams.page,
+        limit: table.queryParams.limit,
+        search: table.queryParams.search || undefined,
+        startDate: table.queryParams.startDate || undefined,
+        endDate: table.queryParams.endDate || undefined,
+        sortBy: table.queryParams.sortBy,
+        sortOrder: table.queryParams.sortOrder,
+        signal: table.getAbortSignal(),
       });
 
       if (res.data) {
@@ -50,15 +61,17 @@ export default function DlrLogsPage() {
           setPagination(res.data.pagination);
         }
       }
-    } catch (err) {
-      const msg = err instanceof ApiClientError ? err.message : "Failed to load DLR logs";
-      console.error(err);
-      toast.error(msg);
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
+        const msg = err instanceof ApiClientError ? err.message : "Failed to load DLR logs";
+        console.error(err);
+        toast.error(msg);
+      }
     } finally {
       setLoading(false);
       setIsRefreshing(false);
     }
-  }, [pagination.page, pagination.limit, searchTerm]);
+  }, [table.queryParams, table.getAbortSignal]);
 
   useEffect(() => {
     fetchLogs();
@@ -110,21 +123,17 @@ export default function DlrLogsPage() {
       {/* Main Table Card */}
       <Card className="overflow-hidden">
         {/* Search Bar */}
-        <div className="p-3 border-b border-slate-200 flex items-center justify-between bg-slate-50/50">
-          <div className="relative w-80 font-mono">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
-            <Input
-              type="text"
-              placeholder="Search by MsgID, destination, customer..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-8 pr-3 font-mono text-xs bg-white"
-            />
-          </div>
-          <span className="text-xs font-mono text-slate-400">
-            {pagination.total} Log Entries
-          </span>
-        </div>
+        <DataTableToolbar
+          searchValue={table.searchInput}
+          onSearchChange={table.setSearchInput}
+          searchPlaceholder="Search by MsgID, destination, customer..."
+          startDate={table.startDate}
+          endDate={table.endDate}
+          onStartDateChange={table.setStartDate}
+          onEndDateChange={table.setEndDate}
+          hasActiveFilters={table.hasActiveFilters}
+          onResetFilters={table.resetFilters}
+        />
 
         {loading ? (
           <div className="p-12 text-center text-slate-500 font-sans">
@@ -189,7 +198,21 @@ export default function DlrLogsPage() {
             </Table>
           </div>
         )}
+        <DataTablePagination
+          pagination={pagination}
+          onPageChange={table.setPage}
+          onLimitChange={table.setLimit}
+          loading={loading}
+        />
       </Card>
     </div>
+  );
+}
+
+export default function DlrLogsPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading DLR logs...</div>}>
+      <DlrLogsContent />
+    </Suspense>
   );
 }

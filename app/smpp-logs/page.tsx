@@ -1,47 +1,68 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
-import { Terminal, Search, RefreshCw, Cpu, CheckCircle2, ShieldAlert } from "lucide-react";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
+import { Terminal, RefreshCw, Cpu } from "lucide-react";
 import { monitoringApi, SmppPduLogRecord } from "@/lib/api-client";
 import { formatDateTime } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
+import { useServerTable, type ServerPaginationMeta } from "@/hooks/use-server-table";
+import { DataTableToolbar } from "@/components/data-table/DataTableToolbar";
+import { DataTablePagination } from "@/components/data-table/DataTablePagination";
 
-export default function SmppLogsPage() {
+function SmppLogsContent() {
   const [logs, setLogs] = useState<SmppPduLogRecord[]>([]);
+  const [pagination, setPagination] = useState<ServerPaginationMeta>({
+    page: 1,
+    limit: 25,
+    total: 0,
+    totalPages: 1,
+  });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [searchTerm, setSearchTerm] = useState("");
+
+  const table = useServerTable({
+    defaultLimit: 25,
+    defaultFilters: { status: "ALL" },
+  });
 
   const fetchLogs = useCallback(async (isSilent = false) => {
     if (!isSilent) setLoading(true);
     else setRefreshing(true);
     try {
-      const res = await monitoringApi.getSmppLogs(100);
-      if (res.success && Array.isArray(res.data)) {
-        setLogs(res.data);
+      const res = await monitoringApi.getSmppLogs({
+        page: table.queryParams.page,
+        limit: table.queryParams.limit,
+        search: table.queryParams.search,
+        status: table.queryParams.filters.status,
+        startDate: table.queryParams.startDate,
+        endDate: table.queryParams.endDate,
+        sortOrder: table.queryParams.sortOrder,
+        signal: table.getAbortSignal(),
+      });
+      if (res.success && res.data) {
+        const items = Array.isArray(res.data) ? res.data : res.data.items || [];
+        setLogs(items);
+        if (!Array.isArray(res.data) && res.data.pagination) {
+          setPagination(res.data.pagination);
+        }
       }
-    } catch (err) {
-      console.error("Failed to load SMPP protocol logs:", err);
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
+        console.error("Failed to load SMPP protocol logs:", err);
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [table.queryParams, table.getAbortSignal]);
 
   useEffect(() => {
     fetchLogs();
   }, [fetchLogs]);
 
-  const filtered = logs.filter(
-    (l) =>
-      l.systemId.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      l.command.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      l.details.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      l.remoteIp.includes(searchTerm)
-  );
+  const filtered = logs;
 
   return (
     <div className="space-y-5">
@@ -74,21 +95,30 @@ export default function SmppLogsPage() {
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-3 font-mono text-xs">
-        <div className="relative w-80">
-          <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
-          <Input
-            type="text"
-            placeholder="Search System ID, command, IP..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-8 pr-3 h-8 text-xs font-mono"
-          />
-        </div>
-        <div className="text-xs text-slate-500 font-mono">
-          Showing <span className="font-bold text-slate-800">{filtered.length}</span> of {logs.length} logged PDUs
-        </div>
-      </div>
+      <DataTableToolbar
+        searchValue={table.searchInput}
+        onSearchChange={table.setSearchInput}
+        searchPlaceholder="Search System ID, command, IP..."
+        filters={[
+          {
+            key: "status",
+            label: "PDU Status",
+            value: table.filters.status,
+            options: [
+              { label: "All PDU Statuses", value: "ALL" },
+              { label: "ESME_ROK", value: "ESME_ROK" },
+              { label: "ESME_RBINDFAIL", value: "ESME_RBINDFAIL" },
+            ],
+            onChange: (v) => table.setFilter("status", v),
+          },
+        ]}
+        startDate={table.startDate}
+        endDate={table.endDate}
+        onStartDateChange={table.setStartDate}
+        onEndDateChange={table.setEndDate}
+        hasActiveFilters={table.hasActiveFilters}
+        onResetFilters={table.resetFilters}
+      />
 
       <Card className="overflow-hidden border border-slate-200 shadow-xs">
         {loading ? (
@@ -101,7 +131,7 @@ export default function SmppLogsPage() {
             <Cpu className="w-8 h-8 text-slate-400 mx-auto" />
             <h3 className="text-sm font-semibold text-slate-800 font-sans">No SMPP Protocol Logs Captured</h3>
             <p className="text-xs text-slate-500 font-mono max-w-sm mx-auto">
-              {searchTerm
+              {table.hasActiveFilters
                 ? "No SMPP commands match your current search query."
                 : "Active ESME customer connections on TCP port 2775 will stream PDU commands into this console."}
             </p>
@@ -154,7 +184,21 @@ export default function SmppLogsPage() {
             </Table>
           </div>
         )}
+        <DataTablePagination
+          pagination={pagination}
+          onPageChange={table.setPage}
+          onLimitChange={table.setLimit}
+          loading={loading}
+        />
       </Card>
     </div>
+  );
+}
+
+export default function SmppLogsPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Loading SMPP logs...</div>}>
+      <SmppLogsContent />
+    </Suspense>
   );
 }
